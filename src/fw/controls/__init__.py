@@ -1,0 +1,76 @@
+from __future__ import annotations
+
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from fw.backtest import execute
+from fw.core import Query
+from fw.core.config import Instrument
+from fw.core.statistics import adjusted, significant
+from fw.data.series import continuous
+from fw.strategies import LookAhead, Targets, Views, checked
+
+
+def _leak(data: Views, params: dict[str, Any]) -> Targets:
+    return {k: np.sign(v.close.shift(-1) - v.close).fillna(0) for k, v in data.items()}
+
+
+def controls(query: Query, raw: pd.DataFrame, seed: int, quick: bool = False) -> dict[str, Any]:
+    if query.source != "algopack":
+        raise ValueError("Для controls нужен кэш AlgoPack")
+    verdicts: dict[str, Any] = {}
+    for ticker in query.tickers:
+        bars = continuous(query, raw, ticker)
+        if quick:
+            bars = bars.iloc[:2048]
+        close = bars.signal_close
+        changes = close.pct_change(fill_method=None).dropna().to_numpy()
+        if len(changes) < 128 or np.count_nonzero(changes) < 32:
+            verdicts[ticker] = dict(passed=False, reason="Мало изменений цены для контроля")
+            continue
+        rng = np.random.default_rng(seed)
+        # Permute the observed returns only. Positive control deliberately pairs
+        # the direction label with its own move. Neither is a trading signal.
+        noise = rng.permutation(changes)
+        null = np.sign(noise[:-1]) * noise[1:]
+        oracle = np.sign(changes) * changes
+        tests = [adjusted(r, 2, 0.0, 199 if quick else 1999, seed) for r in (null, oracle)]
+        caught = False
+        # Find at least one real move in the diagnostic window.
+        pos = int(np.flatnonzero(changes)[0])
+        probe = close.iloc[max(0, pos - 1) : pos + 3].to_frame("close")
+        try:
+            checked(_leak, {ticker: probe}, {})
+        except LookAhead:
+            caught = True
+        random_hit, effect_hit = [significant(t, 0.05, 0.95) for t in tests]
+        execution_ok = True
+        if query.automatic:
+            # Exercise the actual order engine and both legs of a historical roll.
+            spec = Instrument(commission=0, slippage_ticks=1)
+            target = pd.Series(1, index=bars.index)
+            gross, ledger = execute(bars, target, spec, False, seed)
+            net, _ = execute(bars, target, spec, True, seed)
+            execution_ok = bool(
+                len(ledger)
+                and ledger.entry.iloc[0] == bars.begin.iloc[1]
+                and gross.sum() > net.sum()
+            )
+        verdicts[ticker] = dict(
+            passed=bool(not random_hit and effect_hit and caught and execution_ok),
+            execution_ok=execution_ok if query.automatic else None,
+            null_test=tests[0],
+            effect_test=tests[1],
+            lookahead_caught=caught,
+            observations=len(changes),
+            null_verdict="STRONG" if random_hit else "WEAK",
+        )
+    return dict(
+        passed=all(v["passed"] for v in verdicts.values()),
+        details=verdicts,
+        seed=seed,
+        quick=quick,
+        source=query.source,
+    )
