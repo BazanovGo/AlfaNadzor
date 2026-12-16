@@ -1,0 +1,21 @@
+# Профиль исследования. Собственных значений по умолчанию у ядра нет.
+source: algopack
+route: {engine: futures, market: forts, board: RFUD}
+tz: Europe/Moscow
+assets: [NG, BR, GOLD, TTF, COFFEE, MXI, Si, UCNY]
+equity_index: MOEXBC
+quarterly_only: true
+start: 2015-01-01
+end: 2026-12-15
+oos_from: 2024-01-01
+short_is_fraction: 0.70
+seed: 20261216
+short_history_days: null
+timeframes: {M5: 5, M15: 15, H1: 60, H4: 240}
+base_minutes: 5
+roll: {confirm_days: 2, days_before_last_trade: 3}
+broker_commission: 0
+exchange_commission: 0
+slippage_ticks: 1
+contracts: 1
+currency: RUB
