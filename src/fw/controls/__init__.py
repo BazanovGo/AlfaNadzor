@@ -25,27 +25,10 @@ def controls(query: Query, raw: pd.DataFrame, seed: int, quick: bool = False) ->
         bars = continuous(query, raw, ticker)
         if quick:
             bars = bars.iloc[:2048]
-        close = bars.signal_close
-        changes = close.pct_change(fill_method=None).dropna().to_numpy()
-        if len(changes) < 128 or np.count_nonzero(changes) < 32:
-            verdicts[ticker] = dict(passed=False, reason="Мало изменений цены для контроля")
+        status = statistical_checks(bars.signal_close, ticker, seed, quick)
+        verdicts[ticker] = status
+        if "reason" in status:
             continue
-        rng = np.random.default_rng(seed)
-        # Permute the observed returns only. Positive control deliberately pairs
-        # the direction label with its own move. Neither is a trading signal.
-        noise = rng.permutation(changes)
-        null = np.sign(noise[:-1]) * noise[1:]
-        oracle = np.sign(changes) * changes
-        tests = [adjusted(r, 2, 0.0, 199 if quick else 1999, seed) for r in (null, oracle)]
-        caught = False
-        # Find at least one real move in the diagnostic window.
-        pos = int(np.flatnonzero(changes)[0])
-        probe = close.iloc[max(0, pos - 1) : pos + 3].to_frame("close")
-        try:
-            checked(_leak, {ticker: probe}, {})
-        except LookAhead:
-            caught = True
-        random_hit, effect_hit = [significant(t, 0.05, 0.95) for t in tests]
         execution_ok = True
         if query.automatic:
             # Exercise the actual order engine and both legs of a historical roll.
@@ -58,19 +41,44 @@ def controls(query: Query, raw: pd.DataFrame, seed: int, quick: bool = False) ->
                 and ledger.entry.iloc[0] == bars.begin.iloc[1]
                 and gross.sum() > net.sum()
             )
-        verdicts[ticker] = dict(
-            passed=bool(not random_hit and effect_hit and caught and execution_ok),
-            execution_ok=execution_ok if query.automatic else None,
-            null_test=tests[0],
-            effect_test=tests[1],
-            lookahead_caught=caught,
-            observations=len(changes),
-            null_verdict="STRONG" if random_hit else "WEAK",
-        )
+        status["execution_ok"] = execution_ok if query.automatic else None
+        status["passed"] = bool(status["passed"] and execution_ok)
     return dict(
         passed=all(v["passed"] for v in verdicts.values()),
         details=verdicts,
         seed=seed,
         quick=quick,
         source=query.source,
+    )
+
+
+def statistical_checks(
+    close: pd.Series, ticker: str, seed: int, quick: bool = False
+) -> dict[str, Any]:
+    changes = close.pct_change(fill_method=None).dropna().to_numpy()
+    if len(changes) < 128 or np.count_nonzero(changes) < 32:
+        return dict(passed=False, reason="Мало изменений цены для контроля")
+    rng = np.random.default_rng(seed)
+    # Permute the observed returns only. Positive control deliberately pairs
+    # the direction label with its own move. Neither is a trading signal.
+    noise = rng.permutation(changes)
+    null = np.sign(noise[:-1]) * noise[1:]
+    oracle = np.sign(changes) * changes
+    tests = [adjusted(r, 2, 0.0, 199 if quick else 1999, seed) for r in (null, oracle)]
+    caught = False
+    # Find at least one real move in the diagnostic window.
+    pos = int(np.flatnonzero(changes)[0])
+    probe = close.iloc[max(0, pos - 1) : pos + 3].to_frame("close")
+    try:
+        checked(_leak, {ticker: probe}, {})
+    except LookAhead:
+        caught = True
+    random_hit, effect_hit = [significant(t, 0.05, 0.95) for t in tests]
+    return dict(
+        passed=bool(not random_hit and effect_hit and caught),
+        null_test=tests[0],
+        effect_test=tests[1],
+        lookahead_caught=caught,
+        observations=len(changes),
+        null_verdict="STRONG" if random_hit else "WEAK",
     )

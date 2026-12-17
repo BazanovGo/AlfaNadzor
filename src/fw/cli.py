@@ -34,6 +34,11 @@ def parser() -> argparse.ArgumentParser:
         cmd.add_argument("--config", type=Path, required=action != "controls")
         if action == "controls":
             cmd.add_argument("--quick", action="store_true")
+            cmd.add_argument(
+                "--points",
+                action="store_true",
+                help="Проверить ряды первой группы в пунктах котировки",
+            )
         if action in ("backtest", "optimize"):
             cmd.add_argument("--oos-from", type=date.fromisoformat)
             cmd.add_argument("--override-controls", action="store_true")
@@ -138,6 +143,14 @@ def dispatch(args: argparse.Namespace) -> int:
     if args.action == "fetch":
         return fetch_data(args)
     if args.action == "controls":
+        if args.points:
+            if args.config or args.quick:
+                raise ValueError(
+                    "Для полной проверки первой группы используйте fw controls --points"
+                )
+            from fw.controls.points import run
+
+            return run()
         return run_controls(args.quick, args.config)
     from fw.core.config import digest
     from fw.optimize import investigate

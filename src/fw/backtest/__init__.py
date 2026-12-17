@@ -22,7 +22,13 @@ class Run:
 
 
 def execute(
-    bars: pd.DataFrame, targets: pd.Series, spec: Instrument, charge: bool, seed: int
+    bars: pd.DataFrame,
+    targets: pd.Series,
+    spec: Instrument,
+    charge: bool,
+    seed: int,
+    *,
+    points: bool = False,
 ) -> tuple[pd.Series, pd.DataFrame]:
     """Trade each actual contract separately. Close the old leg at its own open."""
     import vectorbt as vbt
@@ -40,7 +46,17 @@ def execute(
         raise ValueError("Разрешён только один контракт без пирамидинга")
     if (bars.roll & prior.ne(0) & (bars.old_volume <= 0)).any():
         raise ValueError("Нет объёма для закрытия предыдущего контракта")
-    if spec.point_value is None:
+    if points:
+        if spec.commission:
+            raise ValueError("Для расчёта в пунктах нужна нулевая денежная комиссия")
+        mult = old_mult = pd.Series(1.0, index=bars.index)
+        if charge and spec.slippage_ticks:
+            if not {"minstep", "old_minstep"} <= set(bars):
+                raise ValueError("Для вычета проскальзывания в пунктах нужен исторический MINSTEP")
+            tick, old_tick = bars.minstep, bars.old_minstep
+        else:
+            tick = old_tick = pd.Series(0.0, index=bars.index)
+    elif spec.point_value is None:
         mult = bars.stepprice / bars.minstep
         old_mult = bars.old_stepprice / bars.old_minstep
         tick = bars.stepprice
@@ -50,7 +66,11 @@ def execute(
         tick = old_tick = mult * float(spec.tick_size or 0)
     if (
         not np.isfinite(pd.concat([mult, old_mult, tick, old_tick])).all()
-        or min(mult.min(), old_mult.min(), tick.min(), old_tick.min()) <= 0
+        or min(mult.min(), old_mult.min()) <= 0
+        or (
+            (not points or (charge and spec.slippage_ticks))
+            and min(tick.min(), old_tick.min()) <= 0
+        )
     ):
         raise ValueError("Нет действующей спецификации")
     opening = (position - prior).abs().where(~bars.roll, position.abs())
@@ -72,6 +92,12 @@ def execute(
         conversion = mult.reindex(block.index).copy()
         step = tick.reindex(block.index).copy()
         if last < len(bars):
+            if points and "old_begin" in block:
+                block = block.copy()
+                old_time = block.old_begin.iloc[-1]
+                if pd.isna(old_time) or not piece.index[-1] < old_time <= block.begin.iloc[-1]:
+                    raise ValueError("Ошибка времени закрытия старой серии")
+                block.loc[block.index[-1], "begin"] = old_time
             leg.iloc[-1] = 0.0
             price.iloc[-1] = close.iloc[-1] = block.old_open.iloc[-1]
             conversion.iloc[-1] = old_mult.iloc[last]
@@ -98,8 +124,8 @@ def execute(
         if not np.allclose(pf.asset_flow(), orders, rtol=0, atol=1e-10):
             raise ValueError("VectorBT исполнил неполный объём")
         marked = leg * close
-        points = pf.cash_flow() + marked.diff().fillna(marked.iloc[0])
-        flow.loc[block.index] += points * conversion - costs
+        point_flow = pf.cash_flow() + marked.diff().fillna(marked.iloc[0])
+        flow.loc[block.index] += point_flow * conversion - costs
         from .ledger import round_trips
 
         journal.extend(round_trips(piece, block, leg, price, conversion, costs))
@@ -115,6 +141,12 @@ def execute(
     ledger = pd.DataFrame(journal, columns=COLUMNS)
     if not np.isclose(ledger.pnl.sum(), flow.sum(), rtol=1e-8, atol=1e-6):
         raise ValueError("Ошибка сверки журнала сделок")
+    if points:
+        ledger["unit"] = "points"
+        ledger["slippage_ticks"] = spec.slippage_ticks * (1 + ledger.closed.astype(int))
+        ledger["costs_applied"] = charge
+        if ledger.slippage_ticks.sum() != amount.sum() * spec.slippage_ticks:
+            raise ValueError("Ошибка сверки числа сторон сделок")
     return flow, ledger
 
 
