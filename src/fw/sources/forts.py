@@ -36,7 +36,12 @@ class Archive:
         out = self.root / f"{key}.parquet"
         if out.exists():
             return pd.read_parquet(out)
-        result = pages(self.client, path, block, **params)
+        if path.startswith("/calendars/futures/"):
+            # The calendar endpoints return a single block and may ignore start.
+            raw = request(self.client, path, **params)[block]
+            result = pd.DataFrame(raw["data"], columns=[c.lower() for c in raw["columns"]])
+        else:
+            result = pages(self.client, path, block, **params)
         if not result.empty:
             temp = out.with_suffix(".partial")
             result.to_parquet(temp, index=False)
@@ -91,17 +96,26 @@ class Archive:
 
     def catalog(self) -> pd.DataFrame:
         p = self.p
-        catalog = self.table(
-            "/calendars/futures/securities.json",
-            "securities",
-            **{"from": p.start, "till": p.end + timedelta(days=366)},
+        catalog = pd.concat(
+            [
+                self.table(
+                    "/calendars/futures/securities.json",
+                    "forts",
+                    **{"from": date(year, 1, 1), "till": date(year, 12, 31)},
+                )
+                for year in range(p.start.year, (p.end + timedelta(days=366)).year + 1)
+            ],
+            ignore_index=True,
         )
-        if not {"asset_code", "secid", "expiration_date", "contract_name"} <= set(catalog):
+        if not {"asset_code", "secid", "expiration_date", "contract_name", "shortname"} <= set(
+            catalog
+        ):
             raise ValueError("ISS не вернул каталог срочных контрактов")
         x = catalog.dropna(subset=["secid", "expiration_date"]).copy()
         x["expiry"] = pd.to_datetime(x.expiration_date).dt.date
         x = x[
             x.expiry.between(p.start, p.end + timedelta(days=366))
+            & x.shortname.str.fullmatch(r"\w+-\d+\.\d+", na=False)
             & ~x.contract_name.str.contains(
                 "автопролонг|вечн|однодневн|perpetual", case=False, na=False
             )
@@ -159,6 +173,15 @@ def prepare(profile: Profile) -> list[dict[str, Any]]:
         )
         if schedule.empty:
             raise ValueError("Нет расписания FORTS")
+        schedule = schedule.rename(columns={"trade_session_date": "tradedate"})
+        if (
+            "tradedate" not in schedule
+            or not pd.to_datetime(schedule.tradedate)
+            .dt.date.between(profile.start, profile.end)
+            .any()
+            or (profile.start != profile.end and schedule.tradedate.nunique() == 1)
+        ):
+            raise ValueError("ISS вернул только текущее расписание. Нужен архив сессий RFUD")
         schedule = schedule[schedule.boardid.isin(["-", profile.route.board])].copy()
         calendar = sorted(set(pd.to_datetime(schedule.tradedate).dt.date))
         if not calendar:
