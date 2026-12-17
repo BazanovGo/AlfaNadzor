@@ -151,10 +151,21 @@ def execute(
 
 
 def simulate(
-    study: Study, raw: pd.DataFrame, params: dict[str, Any], since: pd.Timestamp | None = None
+    study: Study,
+    raw: pd.DataFrame,
+    params: dict[str, Any],
+    since: pd.Timestamp | None = None,
+    *,
+    signal_prices: dict[str, pd.DataFrame] | None = None,
+    first_bar: pd.Timestamp | None = None,
+    delay: int = 0,
 ) -> dict[str, Run]:
+    if delay < 0:
+        raise ValueError("Отрицательная задержка")
     targets = checked(
-        strategies.get(study.strategy), views(study.data, raw, study.higher_tf), params
+        strategies.get(study.strategy),
+        views(study.data, raw, study.higher_tf, signal_prices=signal_prices),
+        params,
     )
     legs = {}
     for ticker, signal in targets.items():
@@ -163,10 +174,16 @@ def simulate(
             signal = signal.where(bars.eligible, 0)
         if since is not None:
             mask = bars.tradedate >= since.date() if "tradedate" in bars else bars.begin >= since
+            if first_bar is not None:
+                mask &= bars.index >= first_bar
             bars = bars.loc[mask]
             if bars.empty:
                 raise ValueError("Нет полных баров OOS")
             signal = signal.loc[bars.index]
+        if delay:
+            signal = signal.shift(delay, fill_value=0)
+            if "eligible" in bars:
+                signal = signal.where(bars.eligible, 0)
         legs[ticker] = (bars, signal)
     result = {}
     for mode in ("gross", "net"):

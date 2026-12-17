@@ -29,6 +29,48 @@ def parser() -> argparse.ArgumentParser:
     fetch.add_argument("--tz")
     fetch.add_argument("--path", type=Path)
     fetch.add_argument("--no-futures", action="store_true")
+    audit = commands.add_parser(
+        "analyze", help="Walk-Forward, CPCV, PBO, Monte Carlo и режимы внутри IS"
+    )
+    audit.add_argument("--config", type=Path, required=True)
+    audit.add_argument(
+        "--patterns", action="store_true", help="Дополнительно выполнить тесты Винса"
+    )
+    for arg in (
+        "train",
+        "test",
+        "groups",
+        "test-groups",
+        "partitions",
+        "horizon",
+        "embargo",
+        "lookback",
+        "block",
+    ):
+        audit.add_argument("--" + arg, type=int)
+    patterns = commands.add_parser("patterns", help="Поиск зависимостей между сделками")
+    source = patterns.add_mutually_exclusive_group(required=True)
+    source.add_argument("--config", type=Path)
+    source.add_argument("--ledger", type=Path, help="Локальный журнал IS AlgoPack")
+    patterns.add_argument("--side", choices=["Long", "Short"])
+    patterns.add_argument(
+        "--by-contract", action="store_true", help="Анализ участков отдельных контрактов"
+    )
+    patterns.add_argument("--seed", type=int)
+    patterns.add_argument("--draws", type=int)
+    falsify = commands.add_parser(
+        "falsify", help="Вызвать Falsification Engine из Exchange Research OS"
+    )
+    target = falsify.add_mutually_exclusive_group(required=True)
+    target.add_argument("--config", type=Path)
+    target.add_argument("--exchange-id")
+    target.add_argument("--list", action="store_true")
+    falsify.add_argument("--registry", type=Path)
+    falsify.add_argument("--contracts", type=Path)
+    for task in (audit, patterns, falsify):
+        task.add_argument("--oos-from", type=date.fromisoformat)
+    for task in (audit, patterns):
+        task.add_argument("--lags", type=int, default=5)
     for action in ("backtest", "optimize", "verdict", "notebook", "controls"):
         cmd = commands.add_parser(action)
         cmd.add_argument("--config", type=Path, required=action != "controls")
@@ -140,6 +182,17 @@ def run_controls(quick: bool, config: Path | None) -> int:
 
 
 def dispatch(args: argparse.Namespace) -> int:
+    if args.action in ("analyze", "patterns", "falsify"):
+        from fw.research.commands import dispatch_research
+
+        try:
+            return dispatch_research(args)
+        except ModuleNotFoundError as e:
+            if e.name and e.name.split(".")[0] == "exchange":
+                raise ValueError(
+                    'Установите Exchange Research OS через pip install -e ".[research]"'
+                ) from None
+            raise
     if args.action == "fetch":
         return fetch_data(args)
     if args.action == "controls":
@@ -171,6 +224,9 @@ def dispatch(args: argparse.Namespace) -> int:
             )
         info = json.loads(state.read_text(encoding="utf-8"))
         result = replay(info)
+        from fw.research.runner import apply_report
+
+        result.info["verdict"] = apply_report(state, info, result.info["verdict"])
     else:
         result = investigate(
             study, optimize=args.action == "optimize", override=args.override_controls

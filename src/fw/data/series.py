@@ -43,12 +43,29 @@ def continuous(q: Query, raw: pd.DataFrame, ticker: str) -> pd.DataFrame:
     return selected
 
 
-def views(q: Query, raw: pd.DataFrame, higher: tuple[str, ...]) -> dict[str, pd.DataFrame]:
+def views(
+    q: Query,
+    raw: pd.DataFrame,
+    higher: tuple[str, ...],
+    *,
+    signal_prices: dict[str, pd.DataFrame] | None = None,
+) -> dict[str, pd.DataFrame]:
     out = {}
     for ticker in q.tickers:
         bars = continuous(q, raw, ticker)
         data = bars[["signal_open", "signal_high", "signal_low", "signal_close", "volume"]].copy()
         data.columns = ["open", "high", "low", "close", "volume"]
+        if signal_prices and ticker in signal_prices:
+            changed = signal_prices[ticker]
+            cols = ["open", "high", "low", "close"]
+            if (
+                changed.index.has_duplicates
+                or not changed.index.isin(data.index).all()
+                or changed[cols].isna().any().any()
+            ):
+                raise ValueError("Неверные цены стресс-сценария")
+            data = data.astype(dict.fromkeys(cols, "float64"))
+            data.loc[changed.index, cols] = changed[cols]
         for tf in higher:
             freq = {"1M": "MS", "1Q": "QS", "1W": "W-MON"}.get(tf, tf)
             res = data.resample(freq, label="right", closed="left").agg(
