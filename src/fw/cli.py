@@ -110,6 +110,12 @@ def run_controls(quick: bool, config: Path | None) -> int:
     else:
         catalog = Path("data/forts-index.json")
         if not catalog.exists():
+            if Path("data/group1/session_diagnostic").is_dir():
+                raise ValueError(
+                    "Нет data/forts-index.json. Ряды data/group1/session_diagnostic "
+                    "не подтверждают границы сессий, одновременность роллов и исторические "
+                    "MINSTEP, STEPPRICE, LOTVOLUME. Полные controls не выполнены."
+                )
             raise ValueError(
                 "Нет кэша AlgoPack. Выполните fw fetch --profile configs/forts.yaml или укажите --config"
             )
