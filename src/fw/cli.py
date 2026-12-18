@@ -18,6 +18,13 @@ from fw.data.forts import Profile
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(prog="fw", description="Проверка торговых гипотез на VectorBT")
     commands = root.add_subparsers(dest="action", required=True)
+    deep = commands.add_parser("deep", help="Расширенная диагностика IS и портфелей")
+    source = deep.add_mutually_exclusive_group(required=True)
+    source.add_argument("--points", action="store_true")
+    source.add_argument("--config", type=Path, action="append")
+    deep.add_argument(
+        "--external", type=Path, help="Конфиг независимого рынка для переноса параметров"
+    )
     fetch = commands.add_parser("fetch", help="Загрузка в неизменяемый кэш")
     fetch.add_argument("--config", type=Path)
     fetch.add_argument("--profile", type=Path)
@@ -182,6 +189,10 @@ def run_controls(quick: bool, config: Path | None) -> int:
 
 
 def dispatch(args: argparse.Namespace) -> int:
+    if args.action == "deep":
+        from fw.research.battery import run as deep_run
+
+        return deep_run(args)
     if args.action in ("analyze", "patterns", "falsify"):
         from fw.research.commands import dispatch_research
 

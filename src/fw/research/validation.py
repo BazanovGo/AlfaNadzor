@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from dataclasses import asdict, dataclass
 from typing import Any
 
@@ -13,6 +12,7 @@ from exchange.stats.pbo import probability_of_backtest_overfitting
 from exchange.stats.reality_check import reality_check, superior_predictive_ability
 
 from fw.core.statistics import sharpe
+from fw.research.bootstrap import monte_carlo
 
 
 @dataclass(frozen=True)
@@ -100,29 +100,6 @@ def folds(matrix: pd.DataFrame, opts: Options) -> dict[str, Any]:
     return result
 
 
-def monte_carlo(x: np.ndarray, draws: int, seed: int, block: int) -> dict[str, Any]:
-    """Circular block bootstrap of observed returns; no invented price process."""
-    if not 1 <= block < len(x) or draws < 99:
-        raise ValueError("Недостаточный размер выборки или число повторов")
-    rng = np.random.default_rng(seed)
-    sums = []
-    dds = []
-    for _ in range(draws):
-        start = rng.integers(len(x), size=math.ceil(len(x) / block))
-        sample = x[((start[:, None] + np.arange(block)) % len(x)).ravel()[: len(x)]]
-        equity = np.r_[0.0, np.cumsum(sample)]
-        sums.append(equity[-1])
-        dds.append(float((np.maximum.accumulate(equity) - equity).max()))
-    return dict(
-        method="circular_block_bootstrap",
-        block=block,
-        draws=draws,
-        return_p05_p50_p95=np.quantile(sums, [0.05, 0.5, 0.95]).tolist(),
-        drawdown_of_initial_p95=float(np.quantile(dds, 0.95)),
-        loss_frequency=float(np.mean(np.array(sums) < 0)),
-    )
-
-
 def regimes(market: pd.Series, returns: pd.Series, lookback: int) -> dict[str, Any]:
     """Directional trend and volatility labels use only previous closes."""
     prev = market.shift(1)
@@ -179,6 +156,8 @@ def analyze(
     if draws < 99 or (opts.train or n // 2) + (opts.test or max(5, n // 10)) > n:
         raise ValueError("Недостаточно данных или повторов")
     chosen = a[:, best]
+    from fw.research.deep import confidence
+
     scores = np.array([sharpe(col) for col in a.T])
     neighbours = []
     for i, record in enumerate(params):
@@ -200,6 +179,7 @@ def analyze(
     return dict(
         sample="IS",
         basis="daily_net_pnl_over_initial_cash",
+        confidence=confidence(chosen, m, float(np.var(scores, ddof=1)), seed),
         first=str(idx[0]),
         last=str(idx[-1]),
         cutoff=cutoff,
