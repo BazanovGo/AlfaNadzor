@@ -18,6 +18,10 @@ from fw.data.forts import Profile
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(prog="fw", description="Проверка торговых гипотез на VectorBT")
     commands = root.add_subparsers(dest="action", required=True)
+    explore = commands.add_parser(
+        "explore", help="Локальный разбор контрольных сделок AlgoPack в Jupyter"
+    )
+    explore.add_argument("--points", nargs=2, required=True, metavar=("TICKER", "TF"))
     deep = commands.add_parser("deep", help="Расширенная диагностика IS и портфелей")
     source = deep.add_mutually_exclusive_group(required=True)
     source.add_argument("--points", action="store_true")
@@ -88,8 +92,9 @@ def parser() -> argparse.ArgumentParser:
                 action="store_true",
                 help="Проверить ряды первой группы в пунктах котировки",
             )
-        if action in ("backtest", "optimize"):
+        if action in ("backtest", "optimize", "notebook", "verdict"):
             cmd.add_argument("--oos-from", type=date.fromisoformat)
+        if action in ("backtest", "optimize"):
             cmd.add_argument("--override-controls", action="store_true")
     return root
 
@@ -189,6 +194,11 @@ def run_controls(quick: bool, config: Path | None) -> int:
 
 
 def dispatch(args: argparse.Namespace) -> int:
+    if args.action == "explore":
+        from fw.reporting.explore import companion
+
+        print(companion(pair=args.points))
+        return 0
     if args.action == "deep":
         from fw.research.battery import run as deep_run
 

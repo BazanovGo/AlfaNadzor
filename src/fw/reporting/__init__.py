@@ -134,6 +134,12 @@ def export(r: Research) -> Path:
 
     cells = [
         md(f"# {stem}\n\n{now} · AlfaNadzor {__version__} · {commit} · seed {cfg['seed']}"),
+        md(
+            f"**{info['verdict']['label']}** · {cfg['strategy']} · {', '.join(cfg['data']['tickers'])} · {cfg['data']['tf']}\n\n"
+            "[Все исследования](README.md) · [Результаты](#результаты-до-и-после-издержек) · [Разбор сделок](#разбор-сделок)\n\n"
+            "Параметры выбранного варианта"
+            + pretty(info["selection"]["records"][info["selection"]["best"]]["params"])
+        ),
         md("## Конфигурация" + pretty(cfg)),
         md(
             "## Данные и качество"
@@ -152,7 +158,13 @@ def export(r: Research) -> Path:
         ),
         md("## Результаты до и после издержек"),
         code("display(summary)\ndisplay(grid.head(10))\ndisplay(Image(data=chart(result)))"),
-        md("## Журнал · первые закрытые сделки без котировок"),
+        md(
+            "## Разбор сделок\n\nНомер строки соответствует ID в локальном журнале. Для свечей и роллов откройте "
+            f"`data/explore/{stem}.ipynb` в Jupyter после генерации отчёта. На GitHub доступны сохранённые результаты."
+        ),
+        code(
+            "display(trades.groupby(['period','mode','ticker','side']).pnl.agg(['count','sum','mean']))"
+        ),
         code(
             "display(trades.loc[trades.closed.eq(True)].drop(columns=['entry_price','exit_price']).head(12))"
         ),
@@ -174,4 +186,16 @@ def export(r: Research) -> Path:
     inspect_notebook(book)
     nb.validate(book)
     nb.write(book, target)
+    from fw.reporting.explore import companion
+
+    print(companion(stem))
+    index = folder / "README.md"
+    index.write_text(
+        "# Исследования AlfaNadzor\n\n[Как открыть результаты и исследовать сделки в Jupyter](../README.md#публикации-и-разбор-сделок-в-jupyter)\n\n"
+        + "\n".join(
+            f"- [{p.stem}]({p.name})" for p in sorted(folder.glob("[0-9]*_*.ipynb"), reverse=True)
+        )
+        + "\n",
+        encoding="utf-8",
+    )
     return target

@@ -16,6 +16,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+jupyter = ["jupyterlab>=4,<5", "ipywidgets>=8,<9"]
 research = ["exchange-research-os @ git+https://github.com/BazanovGo/Exchange.git@5a605d77f65ef7c9adfe2c3d0981588352ef87eb#subdirectory=exchange"]
 talib = ["TA-Lib>=0.6"]
 dev = ["pytest>=8", "hypothesis>=6", "mypy>=1.15", "types-PyYAML", "ruff>=0.11"]

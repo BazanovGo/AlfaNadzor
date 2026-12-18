@@ -136,6 +136,16 @@ def test_post_optimization(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(optimize, "select_is", select)
     save(study.data, raw)
     result = optimize.investigate(study, optimize=True)
+    from fw.reporting import tables
+    from fw.reporting.explore import Explorer
+
+    explorer = Explorer(tables(result)[2], result.info)
+    for period in ("IS", "OOS"):
+        number = explorer.trades.loc[explorer.trades.period == period].index[0]
+        detail = explorer.window(number)
+        assert not detail["raw"].empty
+        assert detail["raw"].secid.eq(detail["trade"].secid).all()
+        assert (detail["raw"].begin.dt.date.lt(split) == (period == "IS")).all()
     assert result.info["controls"]["passed"]
     path = Path("data/runs") / (digest(result.info["config"]) + ".json")
     path.parent.mkdir(parents=True, exist_ok=True)
