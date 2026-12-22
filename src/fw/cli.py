@@ -18,6 +18,9 @@ from fw.data.forts import Profile
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(prog="fw", description="Проверка торговых гипотез на VectorBT")
     commands = root.add_subparsers(dest="action", required=True)
+    from fw.agent import register
+
+    register(commands)
     explore = commands.add_parser(
         "explore", help="Локальный разбор контрольных сделок AlgoPack в Jupyter"
     )
@@ -194,6 +197,10 @@ def run_controls(quick: bool, config: Path | None) -> int:
 
 
 def dispatch(args: argparse.Namespace) -> int:
+    if args.action in ("doctor", "setup", "points", "mcp"):
+        from fw.agent import dispatch as local
+
+        return local(args)
     if args.action == "explore":
         from fw.reporting.explore import companion
 
@@ -211,7 +218,7 @@ def dispatch(args: argparse.Namespace) -> int:
         except ModuleNotFoundError as e:
             if e.name and e.name.split(".")[0] == "exchange":
                 raise ValueError(
-                    'Установите Exchange Research OS через pip install -e ".[research]"'
+                    "Установите Exchange Research OS через fw setup --research"
                 ) from None
             raise
     if args.action == "fetch":
@@ -263,6 +270,22 @@ def dispatch(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    if "--json" not in args:
+        return run_cli(args)
+    from fw.agent import invoke
+
+    args.remove("--json")
+    response: dict[str, object] = (
+        invoke(args)
+        if args[:1] != ["mcp"]
+        else dict(exit_code=2, ok=False, result="Use fw mcp without --json")
+    )
+    print(json.dumps(response, ensure_ascii=False, default=str))
+    return int(str(response["exit_code"]))
+
+
+def run_cli(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     try:
         return dispatch(args)

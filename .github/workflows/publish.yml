@@ -1,0 +1,44 @@
+name: Manual PyPI release
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Type the package version to publish
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - env:
+          EXPECTED: ${{ inputs.release }}
+        run: python -c "import os,tomllib;assert tomllib.load(open('pyproject.toml','rb'))['project']['version']==os.environ['EXPECTED']"
+      - run: python -m pip install build twine
+      - run: python -m build
+      - run: python -m twine check --strict dist/*
+      - run: python -m pip install ".[agent,dev]"
+      - run: python tools/check_mcp.py
+      - run: python -m pytest -q
+      - uses: actions/upload-artifact@v4
+        with:
+          name: distributions
+          path: dist/
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: distributions
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1

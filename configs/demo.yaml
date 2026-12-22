@@ -1,0 +1,17 @@
+name: br_control
+data:
+  source: algopack
+  tickers: [BR]
+  tf: 1min
+  tz: Europe/Moscow
+  start: 2023-02-13
+  end: 2023-02-17
+  futures: true
+  routes:
+    BR: {engine: futures, market: forts, board: RFUD}
+  chains:
+    BR: {2023-02-13: BRJ3}
+oos_from: 2024-01-01
+strategy: control
+params: {}
+seed: 20261216

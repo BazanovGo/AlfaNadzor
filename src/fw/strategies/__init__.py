@@ -32,6 +32,43 @@ def ma_cross(data: Views, params: dict[str, Any]) -> Targets:
     return result
 
 
+def _trailing(data: Views, params: dict[str, Any], method: str) -> Targets:
+    n = int(params["window"])
+    if n < 2:
+        raise ValueError("window >= 2")
+    out = {}
+    for symbol, f in data.items():
+        c = f.close
+        if method == "donchian":
+            high = f.high.shift().rolling(n).max()
+            low = f.low.shift().rolling(n).min()
+            s = pd.Series(
+                np.select([c > high, c < low], [1.0, -1.0], default=np.nan), index=c.index
+            ).ffill()
+        elif method == "reversion":
+            z = (c - c.rolling(n).mean()) / c.rolling(n).std().replace(0, np.nan)
+            s = -np.sign(z).where(z.abs() >= 1, 0.0)
+        else:
+            s = np.sign(c.diff(n))
+        out[symbol] = s.fillna(0)
+    return out
+
+
+@strategies.register("donchian")
+def donchian(data: Views, params: dict[str, Any]) -> Targets:
+    return _trailing(data, params, "donchian")
+
+
+@strategies.register("reversion")
+def reversion(data: Views, params: dict[str, Any]) -> Targets:
+    return _trailing(data, params, "reversion")
+
+
+@strategies.register("momentum")
+def momentum(data: Views, params: dict[str, Any]) -> Targets:
+    return _trailing(data, params, "momentum")
+
+
 def checked(fn: Callable[..., Any], data: Views, params: dict[str, Any]) -> Targets:
     """Compare every closed-bar decision to a run with no later input."""
 

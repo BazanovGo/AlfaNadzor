@@ -1,4 +1,5 @@
 import os
+import ssl
 import time
 from typing import Any
 from urllib.parse import quote
@@ -85,7 +86,12 @@ def route_for(client: httpx.Client, secid: str) -> Route:
 @sources.register("algopack")
 class AlgoPack(DataSource):
     def fetch(self, query: Query) -> pd.DataFrame:
-        with httpx.Client(headers=authorization(), timeout=30, follow_redirects=False) as client:
+        with httpx.Client(
+            headers=authorization(),
+            timeout=30,
+            follow_redirects=False,
+            verify=ssl.create_default_context(),
+        ) as client:
             return self._download(client, query)
 
     def _download(self, client: httpx.Client, q: Query) -> pd.DataFrame:

@@ -39,7 +39,13 @@ class Explorer:
             series = self.points
         else:
             assert self.info is not None
-            study = Study.model_validate(self.info["config"])
+            from fw.agent import PointStudy
+
+            study = (
+                Study.model_validate(self.info["config"])
+                if "cash" in self.info["config"]
+                else PointStudy.model_validate(self.info["config"])
+            )
             if self.raw is None or t.period != self.period:
                 if manifest(study.data)["checksum"] != self.info["checksum"]:
                     raise ValueError("Кэш отличается от исследования")

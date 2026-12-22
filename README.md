@@ -8,9 +8,11 @@
 
 **Скромная попытка на волне ИИ-революции немного сократить технологическое отставание от Renaissance Technologies и Citadel.**
 
+## [Быстрый старт для AI-агентов, MCP и Docker](docs/agents.md)
+
 ## [Публикации и разбор сделок в Jupyter](notebooks/README.md)
 
-Установите `python -m pip install -e ".[jupyter,research]"` и запускайте команды из корня проекта.
+Установите `python -m pip install -e ".[jupyter,agent]"` и запускайте команды из корня проекта.
 
 ```sh
 fw notebook --config strategy.yaml
@@ -26,7 +28,7 @@ python -m jupyterlab
 
 ## Расширенная диагностика IS
 
-После обновления установите зависимости командой `python -m pip install -e ".[research]"`. Для контрольных прогонов в пунктах достаточно `python -m pip install -e .` и локального кэша первой группы.
+После обновления установите зависимости командой `fw setup --research`. Для контрольных прогонов в пунктах достаточно `python -m pip install -e .` и локального кэша первой группы.
 
 ```sh
 fw controls --points
@@ -50,7 +52,7 @@ fw deep --config study.yaml --external other_market.yaml
 Установите дополнение из корня проекта. Требуется Git и доступ к [Exchange Research OS](https://github.com/BazanovGo/Exchange/tree/5a605d77f65ef7c9adfe2c3d0981588352ef87eb/exchange).
 
 ```sh
-python -m pip install -e ".[research]"
+fw setup --research
 fw analyze --config config.yaml --patterns
 fw patterns --config config.yaml --lags 5
 fw falsify --list
