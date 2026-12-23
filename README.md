@@ -72,6 +72,7 @@ YouTube — https://www.youtube.com/@immortalventure
 | Знает, насколько далеко пойдёт цена, но не куда | Показывает силу тренда, а не близкий разворот |
 | [![ATR: размер и сторона движения](ATR/charts/hero.png)](ATR/README.md) | [![RSI: классика и обратное правило](RSI/charts/01_hero.png)](RSI/README.md) |
 | Нужен для стопа и размера позиции | Покупка ниже 30 и продажа выше 70 убыточны до издержек |
+| 📓 [Полный отчёт ATR](ATR/ATR_report.ipynb) | 📓 [Полный отчёт RSI](RSI/RSI_report.ipynb) |
 
 ## [Публикации и разбор сделок в Jupyter](notebooks/README.md)
 

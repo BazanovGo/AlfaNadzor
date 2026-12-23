@@ -8,7 +8,11 @@
 
 **Как читать.** Столбик выше нуля — правило зарабатывало, ниже — теряло. Оранжевый — классика из учебников, синий — ровно наоборот.
 
-[За минуту](#главное-за-минуту) · [Что такое RSI](#что-такое-rsi-на-самом-деле) · [Результаты](#что-показала-проверка) · [Применение](#как-использовать-в-алгоритме) · [Методология](#методология) · [Ограничения](#ограничения) · [Словарик](#словарик) · [Полный отчёт](https://github.com/BazanovGo/Exchange/blob/0dfe2394a06ba58091abf2d089f84c367e0041ab/exchange/notebooks/05_rsi_research.ipynb)
+### 📓 [Открыть полный отчёт RSI с графиками](RSI_report.ipynb)
+
+Jupyter-ноутбук: 19 разделов, 22 графика, все таблицы, каталог закономерностей и выводы для торговли. Открывается прямо на GitHub. Ниже — краткая версия.
+
+[За минуту](#главное-за-минуту) · [Что такое RSI](#что-такое-rsi-на-самом-деле) · [Результаты](#что-показала-проверка) · [Применение](#как-использовать-в-алгоритме) · [Методология](#методология) · [Ограничения](#ограничения) · [Словарик](#словарик) · [Полный отчёт](RSI_report.ipynb)
 
 ## Главное за минуту
 
@@ -131,7 +135,7 @@ $$RSI_n = 50 + 50\cdot\frac{C - EMA_{2n-1}}{(n-1)\cdot \overline{|\Delta C|}_n}$
 
 ## Ограничения
 
-- Расчёты выполнены кодом [Exchange](https://github.com/BazanovGo/Exchange/tree/0dfe2394a06ba58091abf2d089f84c367e0041ab/exchange/research/rsi), а не бэктестером AlfaNadzor. Формального вердикта AlfaNadzor у этих систем нет.
+- Расчёты выполнены кодом [Exchange](https://github.com/BazanovGo/Exchange/tree/d1f0d41c779cedb204a53749eee268056b566ac2/exchange/research/rsi), а не бэктестером AlfaNadzor. Формального вердикта AlfaNadzor у этих систем нет.
 - 2025 и 2026 годы уже использовались в исследованиях скользящих средних и ATR. Это повторение результата, а не окончательное доказательство.
 - Издержки — допущение, спред и глубина стакана не измерялись.
 - Фьючерсы на акции не исследованы: их нет в источнике.
@@ -139,7 +143,9 @@ $$RSI_n = 50 + 50\cdot\frac{C - EMA_{2n-1}}{(n-1)\cdot \overline{|\Delta C|}_n}$
 
 ## Воспроизведение
 
-Код, протокол и все таблицы — в [Exchange, commit 0dfe239](https://github.com/BazanovGo/Exchange/tree/0dfe2394a06ba58091abf2d089f84c367e0041ab/exchange/research/rsi). Там же [интерактивный дашборд](https://github.com/BazanovGo/Exchange/raw/0dfe2394a06ba58091abf2d089f84c367e0041ab/exchange/research/rsi/results/dashboard.html) с картами для разных периодов и механик: скачайте файл и откройте в браузере.
+Код, протокол и все таблицы — в [Exchange, commit d1f0d41](https://github.com/BazanovGo/Exchange/tree/d1f0d41c779cedb204a53749eee268056b566ac2/exchange/research/rsi). Там же [интерактивный дашборд](https://github.com/BazanovGo/Exchange/raw/d1f0d41c779cedb204a53749eee268056b566ac2/exchange/research/rsi/results/dashboard.html) с картами для разных периодов и механик: скачайте файл и откройте в браузере.
+
+Ноутбук [RSI_report.ipynb](RSI_report.ipynb) — точная копия отчёта из Exchange. Чтобы пересчитать графики, скачайте Exchange и укажите путь: `EXCHANGE_ROOT=<папка Exchange>/exchange jupyter lab RSI/RSI_report.ipynb`.
 
 ## Словарик
 
