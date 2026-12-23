@@ -2,22 +2,40 @@ from __future__ import annotations
 
 import base64
 import html
-import io
+import inspect
 import json
 import subprocess
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 import nbformat as nb
-import numpy as np
 import pandas as pd
 
 from fw import __version__
-from fw.core import Study
+from fw.core import Study, strategies
+from fw.core.config import digest
 from fw.core.security import inspect_notebook, inspect_text
 from fw.optimize import Research, investigate
+from fw.reporting.catalog import cards, rebuild
+from fw.reporting.explore import CHDIR, companion
+from fw.reporting.figures import VERDICTS, View, calendar, dashboard, trade_chart
+from fw.reporting.layout import EXPLORE, ROOT, locate, next_stem, strategy_folder
+
+__all__ = [
+    "calendar",
+    "chart",
+    "dashboard",
+    "export",
+    "export_points",
+    "point_view",
+    "replay",
+    "tables",
+    "trade_chart",
+    "view",
+]
 
 DISCLAIMER = "Исторический бэктест. Не является торговой рекомендацией."
 
@@ -42,38 +60,69 @@ def tables(r: Research) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     return summary, results, trades
 
 
-def chart(r: Research) -> bytes:
-    from matplotlib.figure import Figure
-
-    _, grid, _ = tables(r)
-    fig = Figure(figsize=(11, 9), layout="constrained")
-    pnl, dd, heat = fig.subplots(3, 1)
-    for p, runs in r.runs.items():
-        for label, run in runs.items():
-            series = run.equity
-            cash = r.info["config"]["cash"]
-            pnl.plot(series.index, series - cash, label=f"{p} · {label}", linewidth=1.2)
-            dd.plot(series.index, series - series.cummax().clip(lower=cash), linewidth=1.1)
-    pnl.set_title("Накопленная прибыль · RUB")
-    pnl.legend(ncol=2)
-    dd.set_title("Просадка · RUB")
-    keys = ["params." + k for k in r.info["config"]["grid"]]
-    if len(keys) >= 2:
-        pivot = grid.pivot_table(
-            index=keys[0], columns=keys[1], values="net.sharpe", aggfunc="mean"
+def rule_text(strategy: str) -> str:
+    """The registered strategy documents its own rule."""
+    if strategy == "control":
+        return (
+            "Контрольная позиция. Один контракт Long удерживается весь период. "
+            "Это проверка расчётов, а не торговая стратегия."
         )
-    else:
-        pivot = grid.set_index(keys[0] if keys else grid.index)[["net.sharpe"]]
-    image = heat.imshow(pivot.to_numpy(), aspect="auto", cmap="RdYlGn")
-    heat.set_xticks(np.arange(len(pivot.columns)), pivot.columns, rotation=35)
-    heat.set_yticks(np.arange(len(pivot.index)), pivot.index)
-    heat.set_xlabel(keys[1] if len(keys) > 1 else "")
-    heat.set_ylabel(keys[0] if keys else "Вариант")
-    heat.set_title("IS · средний Sharpe после издержек по сочетаниям параметров")
-    fig.colorbar(image, ax=heat)
-    buf = io.BytesIO()
-    fig.savefig(buf, format="png", dpi=115)
-    return buf.getvalue()
+    item = strategies.get(strategy)
+    # inspect.getdoc would return the inherited text for undocumented classes.
+    doc = inspect.cleandoc(item.__doc__ or "")
+    return doc or f"Стратегия {strategy}. Добавьте описание правила в docstring функции."
+
+
+def commit() -> str:
+    rev = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=False)
+    return rev.stdout.strip() if rev.returncode == 0 else "нет коммита"
+
+
+def make_card(config: dict[str, Any], **values: Any) -> dict[str, Any]:
+    """Public summary of a study. Never add quotes or order prices here."""
+    data = config["data"]
+    return dict(
+        run=digest([config, values["checksum"]]),
+        name=config["name"],
+        strategy=config["strategy"],
+        folder=strategy_folder(config["strategy"]),
+        rule=rule_text(config["strategy"]),
+        grid=config.get("grid", {}),
+        tickers=list(data["tickers"]),
+        tf=data["tf"],
+        oos_from=config["oos_from"],
+        seed=config["seed"],
+        **values,
+    )
+
+
+def view(r: Research) -> View:
+    """Same shape for the page, the notebook and the HTML report."""
+    info = r.info
+    records = info["selection"]["records"]
+    clock = [run.equity.index for modes in r.runs.values() for run in modes.values()]
+    card = make_card(
+        info["config"],
+        checksum=info["checksum"],
+        params=records[info["selection"]["best"]]["params"],
+        first=str(min(x[0] for x in clock).date()),
+        last=str(max(x[-1] for x in clock).date()),
+        trials=info["trials"],
+        unit="RUB",
+        metrics=info["metrics"],
+        label=info["verdict"]["label"],
+        reason=info["verdict"]["reason"],
+    )
+    curves = {
+        (period, mode): run.equity - info["config"]["cash"]
+        for period, modes in r.runs.items()
+        for mode, run in modes.items()
+    }
+    return View(card, curves, tables(r)[2], records if info["config"]["grid"] else [])
+
+
+def chart(r: Research) -> bytes:
+    return dashboard(view(r))
 
 
 def replay(info: dict[str, Any]) -> Research:
@@ -85,33 +134,106 @@ def replay(info: dict[str, Any]) -> Research:
     )
 
 
+def pretty(obj: Any) -> str:
+    return "\n\n```json\n" + json.dumps(obj, ensure_ascii=False, indent=2) + "\n```"
+
+
+def place(v: View) -> tuple[Path, str]:
+    """Folder and stem. A repeated report of the same run replaces its own page."""
+    folder = ROOT / v.card["folder"]
+    folder.mkdir(parents=True, exist_ok=True)
+    for old in cards(folder):
+        if old["run"] == v.card["run"]:
+            return folder, old["stem"]
+    return folder, next_stem(folder, v.card["name"])
+
+
+def publish(v: View, stem: str, sections: list[Any], load: str) -> Path:
+    """Figures, executed notebook, local trade explorer and description pages."""
+    folder = ROOT / v.card["folder"]
+    figures = folder / "figures"
+    figures.mkdir(parents=True, exist_ok=True)
+    images = {stem: dashboard(v), stem + "_trades": trade_chart(v)}
+    md, code = nb.v4.new_markdown_cell, nb.v4.new_code_cell
+    now = datetime.now(ZoneInfo("Europe/Moscow")).isoformat(timespec="seconds")
+    c = v.card
+    local = "../../" + quote((EXPLORE / c["folder"] / stem).as_posix()) + ".ipynb"
+    cells = [
+        md(
+            f"# {c['folder']} · {stem}\n\n{now} · AlfaNadzor {__version__} · {commit()} · seed {c['seed']}\n\n"
+            f"**{VERDICTS[c['label']][0]}** · {c['strategy']} · {', '.join(c['tickers'])} · {c['tf']}\n\n"
+            "[Описание стратегии](README.md) · [Все исследования](../README.md) · "
+            "[Результаты](#Results) · [Разбор сделок](#Trades) · "
+            f"[Сделки на свечах, локально]({local})"
+        ),
+        md(f"## Правило\n\n{c['rule']}\n\nПараметры выбранного варианта" + pretty(c["params"])),
+        code(
+            "import os\nfrom pathlib import Path\nfrom IPython.display import display, Image\n"
+            "from fw.reporting import calendar, dashboard, trade_chart\n"
+            f"{CHDIR}\n{load}"
+        ),
+        # JupyterLab follows links to ASCII headings only.
+        md("## Results\n\n**Результаты.** Карта перебора, капитал, просадка и вердикт."),
+        code("Image(data=dashboard(study))"),
+        *sections,
+        md(
+            "## Trades\n\n**Последовательность сделок.** Номер строки — ID сделки. Цены, свечи и роллы доступны в "
+            f"[локальном ноутбуке]({local}) после генерации отчёта. "
+            "Введите там тот же ID, чтобы открыть сделку на графике."
+        ),
+        code("Image(data=trade_chart(study))"),
+        code(
+            "trades = study.journal()\n"
+            "display(trades.groupby(['period', 'ticker', 'secid', 'side']).pnl.agg(['count', 'sum', 'mean']))\n"
+            "display(calendar(trades)[1])"
+        ),
+        md("### Самые прибыльные и самые убыточные сделки"),
+        code(
+            "columns = ['period', 'secid', 'side', 'entry', 'exit', 'closed', 'bars', 'mae', 'mfe', 'cost', 'pnl']\n"
+            "ranked = trades[columns].sort_values('pnl', ascending=False)\n"
+            "display(ranked.loc[ranked.pnl > 0].head(10))\n"
+            "display(ranked.loc[ranked.pnl < 0].tail(10).iloc[::-1])"
+        ),
+        md("### Начало последовательности"),
+        code("trades[columns].head(12)"),
+        md(f"## Вердикт\n\n**{VERDICTS[c['label']][0]}.** {c['reason']}\n\n{DISCLAIMER}"),
+    ]
+    book = nb.v4.new_notebook(
+        cells=cells,
+        metadata={
+            "kernelspec": {"name": "python3", "language": "python", "display_name": "Python 3"},
+            "alfanadzor": c,
+        },
+    )
+    inspect_notebook(book)
+    from nbconvert.preprocessors import ExecutePreprocessor
+
+    ExecutePreprocessor(timeout=3600, kernel_name="python3").preprocess(
+        book, {"metadata": {"path": str(folder.resolve())}}
+    )
+    inspect_notebook(book)
+    nb.validate(book)
+    for name, data in images.items():
+        (figures / (name + ".png")).write_bytes(data)
+    target = folder / (stem + ".ipynb")
+    nb.write(book, target)
+    rebuild()
+    return target
+
+
 def export(r: Research) -> Path:
     info = r.info
     cfg = info["config"]
     inspect_text(json.dumps(info, ensure_ascii=False))
-    folder = Path("notebooks")
-    folder.mkdir(exist_ok=True)
-    n = (
-        max(
-            [
-                int(p.name.split("_")[0])
-                for p in folder.glob("[0-9]*_*.ipynb")
-                if p.name.split("_")[0].isdigit()
-            ],
-            default=0,
-        )
-        + 1
-    )
-    stem = f"{n:02d}_{cfg['name']}"
-    target = folder / (stem + ".ipynb")
+    v = view(r)
+    folder, stem = place(v)
     side = folder / stem
     side.mkdir(exist_ok=True)
     summary, grid, orders = tables(r)
-    image = chart(r)
     for name, table in (("metrics", summary), ("grid", grid), ("trades", orders)):
         table.to_parquet(side / (name + ".parquet"))
         table.to_csv(side / (name + ".csv"), encoding="utf-8-sig")
-    encoded = base64.b64encode(image).decode()
+    encoded = base64.b64encode(dashboard(v)).decode()
     page = (
         "<!doctype html><meta charset=utf-8><title>" + html.escape(stem) + "</title>"
         "<style>body{font:15px system-ui;margin:3rem}table{border-collapse:collapse}"
@@ -124,22 +246,9 @@ def export(r: Research) -> Path:
     )
     (side / "report.html").write_text(page, encoding="utf-8")
     (side / "run.json").write_text(json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8")
-    rev = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=False)
-    commit = rev.stdout.strip() if rev.returncode == 0 else "нет коммита"
-    now = datetime.now(ZoneInfo("Europe/Moscow")).isoformat(timespec="seconds")
     md, code = nb.v4.new_markdown_cell, nb.v4.new_code_cell
-
-    def pretty(obj: Any) -> str:
-        return "\n\n```json\n" + json.dumps(obj, ensure_ascii=False, indent=2) + "\n```"
-
-    cells = [
-        md(f"# {stem}\n\n{now} · AlfaNadzor {__version__} · {commit} · seed {cfg['seed']}"),
-        md(
-            f"**{info['verdict']['label']}** · {cfg['strategy']} · {', '.join(cfg['data']['tickers'])} · {cfg['data']['tf']}\n\n"
-            "[Все исследования](README.md) · [Результаты](#результаты-до-и-после-издержек) · [Разбор сделок](#разбор-сделок)\n\n"
-            "Параметры выбранного варианта"
-            + pretty(info["selection"]["records"][info["selection"]["best"]]["params"])
-        ),
+    sections = [
+        code("summary, grid, _ = tables(result)\ndisplay(summary)\ndisplay(grid.head(10))"),
         md("## Конфигурация" + pretty(cfg)),
         md(
             "## Данные и качество"
@@ -148,54 +257,56 @@ def export(r: Research) -> Path:
         md(f"## Контрольные испытания · обход {info['override']}" + pretty(info["controls"])),
         md(
             f"## Проверено вариантов IS — {info['trials']}\n\nDSR и блочная рандомизация с поправкой Бонферрони."
+            + pretty(info["verdict"])
         ),
-        code(
-            "import json, os\nfrom pathlib import Path\nfrom IPython.display import display, Image\n"
-            "from fw.reporting import replay, tables, chart\n"
-            "if Path.cwd().name == 'notebooks':\n    os.chdir('..')\n"
-            f"info = json.loads({json.dumps(info, ensure_ascii=False)!r})\n"
-            "result = replay(info)\nsummary, grid, trades = tables(result)"
-        ),
-        md("## Результаты до и после издержек"),
-        code("display(summary)\ndisplay(grid.head(10))\ndisplay(Image(data=chart(result)))"),
-        md(
-            "## Разбор сделок\n\nНомер строки соответствует ID в локальном журнале. Для свечей и роллов откройте "
-            f"`data/explore/{stem}.ipynb` в Jupyter после генерации отчёта. На GitHub доступны сохранённые результаты."
-        ),
-        code(
-            "display(trades.groupby(['period','mode','ticker','side']).pnl.agg(['count','sum','mean']))"
-        ),
-        code(
-            "display(trades.loc[trades.closed.eq(True)].drop(columns=['entry_price','exit_price']).head(12))"
-        ),
-        md("## Вердикт" + pretty(info["verdict"])),
-        md(DISCLAIMER),
     ]
-    book = nb.v4.new_notebook(
-        cells=cells,
-        metadata={
-            "kernelspec": {"name": "python3", "language": "python", "display_name": "Python 3"}
-        },
+    load = (
+        "import json\nfrom fw.reporting import replay, tables, view\n"
+        f"info = json.loads({json.dumps(info, ensure_ascii=False)!r})\n"
+        # The verdict may be capped by a falsification report, replay restores only the run.
+        "result = replay(info)\nresult.info['verdict'] = info['verdict']\nstudy = view(result)"
     )
-    inspect_notebook(book)
-    from nbconvert.preprocessors import ExecutePreprocessor
-
-    ExecutePreprocessor(timeout=3600, kernel_name="python3").preprocess(
-        book, {"metadata": {"path": str(folder.resolve())}}
-    )
-    inspect_notebook(book)
-    nb.validate(book)
-    nb.write(book, target)
-    from fw.reporting.explore import companion
-
-    print(companion(stem))
-    index = folder / "README.md"
-    index.write_text(
-        "# Исследования AlfaNadzor\n\n[Как открыть результаты и исследовать сделки в Jupyter](../README.md#публикации-и-разбор-сделок-в-jupyter)\n\n"
-        + "\n".join(
-            f"- [{p.stem}]({p.name})" for p in sorted(folder.glob("[0-9]*_*.ipynb"), reverse=True)
-        )
-        + "\n",
-        encoding="utf-8",
-    )
+    target = publish(v, stem, sections, load)
+    print(companion(f"{v.card['folder']}/{stem}"))
     return target
+
+
+def point_view(report: str) -> View:
+    """Saved gross point study. No replay of the strategy, no verdict."""
+    side = locate(report)
+    info = json.loads((side / "run.json").read_text(encoding="utf-8"))
+    summary = json.loads((side / "summary.json").read_text(encoding="utf-8"))
+    trades = pd.read_parquet(side / "trades.parquet")
+    curve = pd.read_parquet(side / "curve.parquet").gross_points
+    closed = trades.loc[trades.closed.eq(True)]
+    loss = -closed.pnl[closed.pnl < 0].sum()
+    metrics = dict(
+        net_profit=summary["gross_points"],
+        sharpe=summary["bar_sharpe"],
+        max_drawdown=summary["max_drawdown"],
+        trades=len(closed),
+        win_rate=float((closed.pnl > 0).mean()) if len(closed) else None,
+        profit_factor=float(closed.pnl[closed.pnl > 0].sum() / loss) if loss else None,
+    )
+    card = make_card(
+        info["config"],
+        checksum=info["checksum"],
+        params=info["config"]["params"],
+        first=str(curve.index[0].date()),
+        last=str(curve.index[-1].date()),
+        trials=1,
+        unit="пункты",
+        metrics={"IS": {"gross": metrics}},
+        label="POINTS",
+        reason="Расчёт в пунктах до издержек на IS. Он не подтверждает торговое преимущество. "
+        f"Проскальзывание {summary['slippage_ticks']} тиков не вычтено.",
+    )
+    return View(card, {("IS", "gross"): curve}, trades, [])
+
+
+def export_points(report: str) -> Path:
+    v = point_view(report)
+    info = json.loads((locate(report) / "run.json").read_text(encoding="utf-8"))
+    sections = [nb.v4.new_markdown_cell("## Конфигурация" + pretty(info))]
+    load = f"from fw.reporting import point_view\nstudy = point_view({report!r})"
+    return publish(v, report.split("/")[1], sections, load)

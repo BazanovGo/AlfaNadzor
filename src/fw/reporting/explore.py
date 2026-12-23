@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import nbformat as nb
 import pandas as pd
@@ -12,6 +13,13 @@ import pandas as pd
 from fw.core import Study
 from fw.data import manifest, read
 from fw.data.series import continuous
+from fw.reporting.layout import EXPLORE, locate
+
+# Notebooks sit at different depths. Work from the project root in all of them.
+CHDIR = (
+    "os.chdir(next(p for p in (Path.cwd(), *Path.cwd().parents) "
+    "if (p / 'notebooks').is_dir() and (p / 'data').is_dir()))"
+)
 
 
 class Explorer:
@@ -87,19 +95,72 @@ class Explorer:
         rolls["previous"] = series.secid.shift().reindex(rolls.index)
         return dict(trade=t, bars=bars, raw=raw, rolls=rolls)
 
-    def show(self) -> Any:
+    def overview(self, mode: str | None = None) -> Any:
+        """Interactive sequence. Hover shows the trade number for show(number)."""
+        from plotly.subplots import make_subplots
+
+        modes = list(self.trades["mode"].unique())
+        mode = mode or ("net" if "net" in modes else modes[0] if modes else "")
+        t = self.trades.loc[self.trades["mode"] == mode].sort_values(
+            ["period", "entry"], kind="stable"
+        )
+        order = list(range(1, len(t) + 1))
+        text = [
+            f"ID {i} · {r.period} · {r.secid} {r.side}<br>{r.entry} → {r.exit}"
+            f"<br>{r.entry_price:g} → {r.exit_price:g}<br>P&L {r.pnl:.4f}"
+            for i, r in zip(t.index, t.itertuples(), strict=True)
+        ]
+        fig = make_subplots(
+            rows=2,
+            cols=1,
+            shared_xaxes=True,
+            vertical_spacing=0.08,
+            subplot_titles=("P&L сделки", "Накопленный P&L, отдельно IS и OOS"),
+        )
+        fig.add_bar(
+            x=order,
+            y=t.pnl,
+            marker_color=["#3987e5" if p >= 0 else "#d03b3b" for p in t.pnl],
+            hovertext=text,
+            hoverinfo="text",
+            showlegend=False,
+        )
+        for period, group in t.groupby("period", sort=False):
+            here = [i for i, p in enumerate(t.period) if p == period]
+            fig.add_scatter(
+                x=[order[i] for i in here],
+                y=group.pnl.cumsum(),
+                hovertext=[text[i] for i in here],
+                hoverinfo="text+y",
+                line_shape="vh",
+                line_color="#d95926" if period == "OOS" else "#3987e5",
+                name=str(period),
+                row=2,
+                col=1,
+            )
+        fig.update_xaxes(title_text="Порядковый номер", row=2, col=1)
+        fig.update_layout(height=520, title=f"Последовательность сделок · {mode}")
+        return fig
+
+    def show(self, number: int | None = None) -> Any:
         import ipywidgets as w
         import plotly.graph_objects as go
         from IPython.display import clear_output, display
 
         if self.trades.empty:
             return w.Label("Сделок нет")
+        if number is not None and number not in self.trades.index:
+            raise ValueError("Нет сделки с таким ID")
         filters = {
             k: w.Dropdown(description=k, options=["*"] + list(self.trades[k].unique()))
             for k in ("period", "mode", "ticker", "side", "secid")
         }
+        if number is None and "net" in filters["mode"].options:
+            filters["mode"].value = "net"
         order = w.Dropdown(description="Порядок", options=["По времени", "Убытки", "Прибыль"])
         trade = w.Dropdown(description="Сделка", layout=w.Layout(width="95%"))
+        back = w.Button(description="← Предыдущая")
+        forward = w.Button(description="Следующая →")
         anchor = w.ToggleButtons(options=[("Вход", "entry"), ("Выход", "exit")])
         context = w.IntSlider(
             value=30, min=5, max=200, continuous_update=False, description="± баров"
@@ -165,13 +226,25 @@ class Explorer:
         for box in [*filters.values(), order]:
             box.observe(update, names="value")
         update()
+        if number is not None:
+            trade.value = number
+            render()
+
+        def step(shift: int) -> None:
+            if trade.index is not None:
+                trade.index = min(max(trade.index + shift, 0), len(trade.options) - 1)
+
+        back.on_click(lambda _: step(-1))
+        forward.on_click(lambda _: step(1))
         for widget in (trade, anchor, context):
             widget.observe(render, names="value")
-        return w.VBox([*filters.values(), order, trade, anchor, context, output])
+        return w.VBox(
+            [*filters.values(), order, trade, w.HBox([back, forward]), anchor, context, output]
+        )
 
 
 def load_explorer(stem: str) -> Explorer:
-    folder = Path("notebooks") / stem
+    folder = locate(stem)
     info = json.loads((folder / "run.json").read_text(encoding="utf-8"))
     trades = pd.read_parquet(folder / "trades.parquet")
     return Explorer(trades, info)
@@ -206,29 +279,50 @@ def companion(stem: str = "", pair: list[str] | None = None) -> Path:
         stem = f"points_{ticker}_{tf}"
         expr = f"points({ticker!r}, {tf!r})"
     else:
-        if not stem or Path(stem).name != stem:
-            raise ValueError("Нужно имя отчёта")
+        locate(stem)
         expr = f"load_explorer({stem!r})"
-    folder = Path("data/explore")
-    folder.mkdir(exist_ok=True, parents=True)
-    dest = folder / (stem + ".ipynb")
+    dest = EXPLORE / (stem + ".ipynb")
     if dest.exists():
         return dest
+    dest.parent.mkdir(exist_ok=True, parents=True)
+    links = ""
+    if not pair and "/" in stem:
+        strategy, name = stem.split("/")
+        base = "../../../notebooks/" + quote(strategy)
+        links = (
+            f"[Описание стратегии]({base}/README.md) · "
+            f"[Ноутбук исследования]({base}/{quote(name)}.ipynb)\n\n"
+        )
     md, code = nb.v4.new_markdown_cell, nb.v4.new_code_cell
     book = nb.v4.new_notebook(
         cells=[
             md(
-                f"# {stem} · разбор сделок\n\nЛокальные биржевые данные. Не публикуйте этот файл. Выберите фильтры, сделку и точку на графике. Каждая часть позиции между роллами имеет собственный номер."
+                f"# {stem} · разбор сделок\n\n{links}"
+                "Локальные биржевые данные. Не публикуйте этот файл. Выполните все ячейки. "
+                "Каждая часть позиции между роллами имеет собственный ID."
             ),
             code(
-                "import os\nfrom pathlib import Path\nif Path.cwd().name == 'explore': os.chdir('../..')\nfrom fw.reporting.explore import load_explorer, points\n"
-                + f"study = {expr}\nstudy.show()"
+                f"import os\nfrom pathlib import Path\n{CHDIR}\n"
+                "from fw.reporting.explore import load_explorer, points\n"
+                f"study = {expr}\nstudy.overview()"
             ),
             md(
-                "## Исследование выбранной сделки\nПовторите ячейку после смены выбора. Доступны полные таблицы trades, bars, raw и rolls."
+                "## Полный журнал\n\nНаведите курсор на график выше, чтобы узнать ID сделки. "
+                "Здесь все сделки с ценами. Индекс таблицы — тот же ID."
+            ),
+            code("study.trades"),
+            md(
+                "## Сделка на свечах\n\nВыберите фильтры и сделку или листайте кнопками. "
+                "Для перехода по ID замените вызов на `study.show(17)`."
+            ),
+            code("study.show()"),
+            md(
+                "## Исследование выбранной сделки\n\nПовторите ячейку после смены выбора. "
+                "Доступны полные таблицы trades, bars, raw и rolls."
             ),
             code(
-                "trades = study.trades\nbars, raw, rolls = [study.current[k] for k in ('bars','raw','rolls')] if hasattr(study,'current') else (None, None, None)\nraw"
+                "trades = study.trades\nbars, raw, rolls = [study.current[k] for k in ('bars','raw','rolls')] "
+                "if hasattr(study,'current') else (None, None, None)\nraw"
             ),
             md("Для прямого доступа по номеру используйте `study.window(0, 'exit', 50)`."),
         ]

@@ -146,7 +146,9 @@ def serve() -> None:
             key = digest(
                 dict(config=q.model_dump(mode="json"), checksum=manifest(q.data)["checksum"])
             )
-            path = Path("notebooks") / ("points_" + key[:20]) / "summary.json"
+            from fw.reporting.layout import locate
+
+            path = locate("points_" + key[:20]) / "summary.json"
         body = path.read_text(encoding="utf8")
         inspect_text(body)
         data = json.loads(body)
@@ -165,11 +167,11 @@ def serve() -> None:
     def inspect_trade(
         report: str, number: int, around: Literal["entry", "exit"] = "entry", context: int = 10
     ) -> dict[str, Any]:
-        """Private local trade and candles. Only request when user permits disclosing to their agent."""
+        """Private local trade and candles. Report id like SMA/01_name. Only request when user permits disclosing to their agent."""
         from fw.reporting.explore import load_explorer
 
         if (
-            not re.fullmatch(r"(?:points_[0-9a-f]{20}|[0-9]+_[\w.-]+)", report)
+            not re.fullmatch(r"(?:[\w-]+/)?(?:points_[0-9a-f]{20}|[0-9]+_[\w.-]+)", report)
             or not 1 <= context <= 50
         ):
             raise ValueError("Invalid report or window")

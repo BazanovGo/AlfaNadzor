@@ -74,6 +74,7 @@ def points(path: Path) -> dict[str, Any]:
 
     from fw.backtest import execute
     from fw.core import strategies
+    from fw.core.statistics import sharpe
     from fw.data import manifest, read
     from fw.data.series import continuous, views
     from fw.strategies import checked
@@ -105,7 +106,12 @@ def points(path: Path) -> dict[str, Any]:
     )
     equity = pnl.cumsum()
     info = dict(config=study.model_dump(mode="json"), checksum=manifest(q)["checksum"])
-    folder = Path("notebooks") / ("points_" + digest(info)[:20])
+    from fw.reporting import export_points
+    from fw.reporting.explore import companion
+    from fw.reporting.layout import ROOT, strategy_folder
+
+    report = f"{strategy_folder(study.strategy)}/points_{digest(info)[:20]}"
+    folder = ROOT / report
     result = dict(
         sample="IS",
         unit="gross_points",
@@ -117,6 +123,7 @@ def points(path: Path) -> dict[str, Any]:
         max_drawdown=float((equity.cummax().clip(lower=0) - equity).max()),
         slippage_ticks=int(ledger.slippage_ticks.sum()),
         daily_sharpe=None,
+        bar_sharpe=sharpe(pnl.to_numpy()),
         report=str(folder / "summary.json"),
     )
     daily = pnl.groupby(bars.tradedate if q.automatic else bars.index.date).sum()
@@ -125,13 +132,14 @@ def points(path: Path) -> dict[str, Any]:
     folder.mkdir(parents=True, exist_ok=True)
     ledger.assign(period="IS", mode="gross").to_parquet(folder / "trades.parquet")
     daily.rename("gross_points").to_frame().to_parquet(folder / "daily.parquet")
+    equity.rename("gross_points").to_frame().to_parquet(folder / "curve.parquet")
     for name, obj in [("run", info), ("summary", result)]:
         (folder / f"{name}.json").write_text(
             json.dumps(obj, ensure_ascii=False, allow_nan=False), encoding="utf8"
         )
-    from fw.reporting.explore import companion
-
-    result["notebook"] = str(companion(folder.name))
+    result["public_notebook"] = str(export_points(report))
+    result["page"] = str(folder.parent / "README.md")
+    result["notebook"] = str(companion(report))
     return result
 
 

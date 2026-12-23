@@ -20,6 +20,11 @@ class LookAhead(ValueError):
 
 @strategies.register("ma_cross")
 def ma_cross(data: Views, params: dict[str, Any]) -> Targets:
+    """Знак разности простых скользящих средних SMA(fast) и SMA(slow).
+
+    Long, когда быстрая средняя выше медленной, Short, когда ниже.
+    Позиция меняется при пересечении.
+    """
     fast, slow = int(params["fast"]), int(params["slow"])
     if not 0 < fast < slow:
         raise ValueError("Ожидается 0 < fast < slow")
@@ -56,16 +61,30 @@ def _trailing(data: Views, params: dict[str, Any], method: str) -> Targets:
 
 @strategies.register("donchian")
 def donchian(data: Views, params: dict[str, Any]) -> Targets:
+    """Пробой канала Дончиана за window предыдущих баров.
+
+    Long после закрытия выше максимума канала, Short после закрытия ниже минимума.
+    Позиция удерживается до обратного пробоя.
+    """
     return _trailing(data, params, "donchian")
 
 
 @strategies.register("reversion")
 def reversion(data: Views, params: dict[str, Any]) -> Targets:
+    """Возврат к скользящему среднему за window баров.
+
+    Short при отклонении закрытия вверх на одно стандартное отклонение и больше, Long при таком же
+    отклонении вниз. При меньшем отклонении позиции нет.
+    """
     return _trailing(data, params, "reversion")
 
 
 @strategies.register("momentum")
 def momentum(data: Views, params: dict[str, Any]) -> Targets:
+    """Знак изменения цены за window баров.
+
+    Long после роста, Short после падения.
+    """
     return _trailing(data, params, "momentum")
 
 
