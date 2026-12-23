@@ -10,8 +10,10 @@ from fw.core.security import inspect_notebook, inspect_text
 
 
 def allowed_in_notebooks(path: Path) -> bool:
-    """Pages, notebooks and P&L figures only. Local results sit one level deeper."""
+    """Pages, notebooks, P&L figures and trade pages. Local results sit one level deeper."""
     parts = path.parts[1:]
+    if len(parts) == 3 and parts[1] == "trades":
+        return path.suffix in (".md", ".png", ".csv")
     if path.suffix == ".png":
         return len(parts) == 3 and parts[1] == "figures"
     return len(parts) <= 2 and (path.name in ("README.md", ".gitkeep") or path.suffix == ".ipynb")
@@ -41,7 +43,8 @@ def scan() -> None:
             path.name.startswith(".env") and path.name != ".env.example"
         ):
             raise ValueError("Локальные данные или секретный файл попали в список Git")
-        if path.suffix in {".csv", ".parquet", ".zip", ".pkl", ".feather"}:
+        journal = path.parts[0] == "notebooks" and allowed_in_notebooks(path)
+        if not journal and path.suffix in {".csv", ".parquet", ".zip", ".pkl", ".feather"}:
             raise ValueError("Архивы и данные запрещены в Git")
         if path.parts[0] == "notebooks" and not allowed_in_notebooks(path):
             raise ValueError("Локальные результаты исследования попали в список Git")

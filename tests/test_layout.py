@@ -1,4 +1,5 @@
 import json
+from importlib import import_module
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +16,8 @@ def test_strategy_folders() -> None:
     with pytest.raises(ValueError):
         strategy_folder("..")
     for name in ("ma_cross", "donchian", "reversion", "momentum"):
-        assert "docstring" not in rule_text(name)
+        rule, plain = rule_text(name)
+        assert "docstring" not in rule and "Простыми" not in rule and len(plain) > 80
 
 
 def test_locate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -60,3 +62,13 @@ def test_pages_keep_research_notes(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     before = text
     rebuild()
     assert page.read_text(encoding="utf-8") == before
+
+
+def test_trade_pages_may_be_published(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.syspath_prepend("tools")
+    allowed_in_notebooks = import_module("run_checks").allowed_in_notebooks
+
+    for name in ("01_x_p01.md", "01_x_p01.png", "01_x.csv"):
+        assert allowed_in_notebooks(Path("notebooks/SMA/trades") / name)
+    for bad in ("trades/01_x.parquet", "01_x/trades.csv", "bars.csv", "trades/raw/01.csv"):
+        assert not allowed_in_notebooks(Path("notebooks/SMA") / bad)
