@@ -14,9 +14,9 @@ from fw.strategies import LookAhead, checked
 
 
 def audit(root: Path, profile: Profile) -> list[dict[str, Any]]:
-    count = len(profile.assets) * len(profile.timeframes)
+    count = len(profile.research_assets) * len(profile.timeframes)
     output = []
-    for symbol in profile.assets:
+    for symbol in profile.research_assets:
         paths = sorted((root / symbol).glob("*/done.json"))
         for tf in profile.timeframes:
             parts = []
@@ -29,10 +29,8 @@ def audit(root: Path, profile: Profile) -> list[dict[str, Any]]:
                 raise ValueError(f"Missing contracts for {symbol}")
             dates = sorted({day for part in parts for day in part.index.normalize().unique()})
             split = pd.Timestamp(profile.oos_from, tz=profile.tz)
-            if dates[0] >= split or (
-                profile.short_history_days and len(dates) < profile.short_history_days
-            ):
-                split = dates[int(len(dates) * profile.short_is_fraction)]
+            if dates[0] >= split:
+                raise ValueError(f"No IS history for {symbol}")
             train = [part.loc[part.index < split] for part in parts]
             changes = np.concatenate(
                 [part.pct_change(fill_method=None).iloc[1:].to_numpy() for part in train]

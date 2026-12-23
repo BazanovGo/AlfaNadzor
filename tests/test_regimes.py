@@ -1,0 +1,127 @@
+"""Clock and configuration checks use dates only. Label checks need the AlgoPack IS cache."""
+
+import json
+from datetime import date
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+import yaml
+
+from fw.core import Query
+from fw.data.forts import (
+    Profile,
+    aggregate,
+    assign_sessions,
+    restore_sessions,
+    session_minutes,
+    synchronize,
+)
+from fw.regimes import labels
+from fw.regimes.stage1 import Settings, prices
+
+INDEX = Path("data/forts-index.json")
+FRI, MON, TUE = date(2024, 6, 7), date(2024, 6, 10), date(2024, 6, 11)
+
+
+def clock(tz: str = "Europe/Moscow") -> pd.DataFrame:
+    """Minute stamps of three trading days. Constant placeholders instead of quotes."""
+    spans = [("06-07 08:59", "06-07 18:50"), ("06-07 19:05", "06-07 23:50")]
+    spans += [("06-10 08:59", "06-10 18:50"), ("06-10 19:05", "06-10 23:50")]
+    spans += [("06-11 08:59", "06-11 18:50")]
+    begin = pd.DatetimeIndex([], tz=tz)
+    for a, b in spans:
+        begin = begin.append(
+            pd.date_range("2024-" + a, "2024-" + b, freq="1min", inclusive="left", tz=tz)
+        )
+    x = pd.DataFrame({"begin": begin, "end": begin + pd.Timedelta(seconds=59)})
+    x[["open", "high", "low", "close", "volume"]] = 1
+    x = assign_sessions(x, restore_sessions([FRI, MON, TUE]), tz)
+    return x.assign(ticker="X", secid="A")
+
+
+def test_evening_belongs_to_next_trading_day() -> None:
+    x = clock().set_index("begin").tradedate
+    assert x[pd.Timestamp("2024-06-07 18:49", tz="Europe/Moscow")] == FRI
+    assert x[pd.Timestamp("2024-06-07 19:05", tz="Europe/Moscow")] == MON
+    assert x[pd.Timestamp("2024-06-10 23:49", tz="Europe/Moscow")] == TUE
+
+
+def test_daily_bar_joins_sessions() -> None:
+    x = clock()
+    base = aggregate(x, 5)
+    for source in (x, base):
+        d = aggregate(source, 1440)
+        assert d.tradedate.tolist() == [FRI, MON, TUE]
+        assert d.volume.sum() == len(x)
+        assert (d.begin > d.end.shift()).iloc[1:].all()
+        # A day is available only after its last session.
+        assert (d.end >= x.groupby("tradedate").begin.max().to_numpy()).all()
+    assert len(aggregate(x, 10)) > len(aggregate(x, 60)) > len(aggregate(x, 240)) > 3
+
+
+def test_clock_changes() -> None:
+    assert session_minutes(date(2018, 5, 10)) == (590, 1140)
+    assert session_minutes(date(2021, 3, 1)) == (420, 1140)
+    assert session_minutes(date(2022, 7, 12)) == (420, 1145)
+    assert session_minutes(date(2023, 7, 10)) == (530, 1145)
+    with pytest.raises(ValueError):
+        restore_sessions([date(2025, 1, 3)])
+
+
+def test_roll_starts_at_common_minute() -> None:
+    old = clock()
+    new = old.assign(secid="B")
+    late = pd.Timestamp("2024-06-07 19:30", tz="Europe/Moscow")
+    both = pd.concat([old, new[new.begin >= late]], ignore_index=True)
+    plan = pd.Series({FRI: "A", MON: "B", TUE: "B"})
+    x = synchronize(both, plan)
+    monday = x[x.tradedate == MON]
+    assert monday.groupby("secid").begin.min().eq(late).all()
+    assert (x.tradedate == FRI).sum() == (old.tradedate == FRI).sum()
+    with pytest.raises(ValueError):
+        synchronize(both[both.secid.eq("A")], plan)
+
+
+def test_research_profile_never_requests_oos() -> None:
+    p = Profile.load(Path("configs/regimes.yaml"))
+    assert p.is_only and p.last_day == date(2024, 12, 31) < p.oos_from == date(2025, 1, 1)
+    assert not {"TTF", "COFFEE"} & set(p.research_assets)
+    assert p.cutoff([date(2024, 1, 3), date(2024, 1, 4)]) == p.oos_from
+    assert p.short([date(2024, 1, 3)])
+    with pytest.raises(ValueError):
+        p.cutoff([date(2025, 4, 8), date(2025, 4, 9)])
+    assert p.excluded(pd.Series([date(2018, 5, 2), date(2018, 6, 18)])).tolist() == [True, False]
+    assert p.oos_from == Profile.load(Path("configs/forts.yaml")).oos_from
+
+
+@pytest.mark.skipif(not INDEX.exists(), reason="Нужен кэш AlgoPack IS")
+def test_labels_on_cached_quotes() -> None:
+    s = Settings.model_validate(
+        yaml.safe_load(Path("configs/regimes_labels.yaml").read_text("utf-8"))
+    )
+    rows = [r for r in json.loads(INDEX.read_text("utf-8")) if r.get("tf") == "H1"]
+    if not rows:
+        pytest.skip("Нужен ряд H1 профиля configs/regimes.yaml")
+    close, segment, _ = prices(
+        Query.model_validate(rows[0]["query"]), date.fromisoformat(rows[0]["oos_from"])
+    )
+    close, segment = close[:3000], segment[:3000]
+    r = labels.log_returns(close, segment)
+    sigma = labels.trailing_sigma(r, s.sigma_window)
+    # Normalization is causal and every forward label ignores bars before t.
+    assert np.allclose(
+        sigma[:1500], labels.trailing_sigma(r[:1500], s.sigma_window), equal_nan=True
+    )
+    t, h = 1500, 20
+    z = labels.displacement(close, sigma, segment, h, "next")
+    assert z[t] == pytest.approx(np.log(close[t + h] / close[t]) / (sigma[t] * h**0.5))
+    full = labels.scan_score(close, segment, h, "next")[t]
+    assert full == pytest.approx(labels.scan_score(close[t:], segment[t:], h, "next")[0])
+    # Rising prices become falling ones: the classes swap, flat stays flat.
+    a, b = (
+        labels.classify(z, 0.75),
+        labels.classify(labels.displacement(1 / close, sigma, segment, h, "next"), 0.75),
+    )
+    assert np.array_equal(a, -b, equal_nan=True)

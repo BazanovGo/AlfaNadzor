@@ -95,11 +95,11 @@ def points() -> int:
     out = ROOT / "point_controls" / "deep.json"
     runs: dict[str, Any] = {}
     panels: dict[str, Any] = {}
-    trials = len(profile.timeframes) * len(profile.assets)
+    trials = len(profile.timeframes) * len(profile.research_assets)
     for tf in profile.timeframes:
         streams = {}
         groups: dict[str, dict[str, pd.Series]] = {}
-        for ticker in profile.assets:
+        for ticker in profile.research_assets:
             folder = ROOT / ticker
             days = sorted(
                 pd.read_parquet(folder / "M5.parquet", columns=["tradedate"]).tradedate.unique()
@@ -133,9 +133,8 @@ def points() -> int:
                 calendar_flags=int(bars.calendar_conflict.sum()),
             )
             streams[ticker] = daily
-            groups.setdefault("standard" if split == profile.oos_from.isoformat() else "short", {})[
-                ticker
-            ] = daily
+            brief = profile.short_history_days and len(daily) < profile.short_history_days
+            groups.setdefault("short" if brief else "standard", {})[ticker] = daily
             print(key, len(daily), result["trades"]["n"], flush=True)
         p = panel(streams, profile.seed, trials)
         for start in ["2020-02-20", "2022-02-21"]:

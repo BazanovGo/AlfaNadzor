@@ -16,6 +16,14 @@ GATEWAY = "https://apim.moex.com/iss"
 INTERVALS = {"1min": 1, "10min": 10, "1h": 60, "1D": 24, "1W": 7, "1M": 31, "1Q": 4}
 
 
+def context() -> ssl.SSLContext:
+    """Extra root for the MOEX gateway only. Verification always stays on."""
+    result = ssl.create_default_context()
+    if extra := os.getenv("MOEX_CA_FILE"):
+        result.load_verify_locations(cafile=extra)
+    return result
+
+
 def authorization() -> dict[str, str]:
     name = "MOEX_ALGOPACK_KEY"
     key = os.getenv(name)
@@ -90,7 +98,7 @@ class AlgoPack(DataSource):
             headers=authorization(),
             timeout=30,
             follow_redirects=False,
-            verify=ssl.create_default_context(),
+            verify=context(),
         ) as client:
             return self._download(client, query)
 

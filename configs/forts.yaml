@@ -7,10 +7,12 @@ equity_index: MOEXBC
 quarterly_only: true
 start: 2015-01-01
 end: 2026-12-15
-oos_from: 2024-01-01
-short_is_fraction: 0.70
+oos_from: 2025-01-01
 seed: 20261216
-short_history_days: null
+# Порог в торговых днях IS. Короткие рынки помечаются, граница для всех одна.
+short_history_days: 750
+# Нет истории до oos_from. Только проверка переноса на последнем этапе.
+transfer_only: [TTF, COFFEE]
 timeframes: {M5: 5, M15: 15, H1: 60, H4: 240}
 base_minutes: 5
 roll: {confirm_days: 2, days_before_last_trade: 3}

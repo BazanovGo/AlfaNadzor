@@ -34,12 +34,20 @@ def controls(query: Query, raw: pd.DataFrame, seed: int, quick: bool = False) ->
             # Exercise the actual order engine and both legs of a historical roll.
             spec = Instrument(commission=0, slippage_ticks=1)
             target = pd.Series(1, index=bars.index)
-            gross, ledger = execute(bars, target, spec, False, seed)
-            net, _ = execute(bars, target, spec, True, seed)
+            if bars.minstep.isna().all():
+                # No archived tick size. Check fills and rolls in points before costs.
+                # The RUB engine keeps rejecting such a series.
+                gross, ledger = execute(bars, target, spec, False, seed, points=True)
+                mirror, _ = execute(bars, -target, spec, False, seed, points=True)
+                costs_ok = bool(np.isclose(gross.sum(), -mirror.sum(), atol=1e-7))
+                status["execution_unit"] = "points_before_costs"
+            else:
+                gross, ledger = execute(bars, target, spec, False, seed)
+                net, _ = execute(bars, target, spec, True, seed)
+                costs_ok = bool(gross.sum() > net.sum())
+                status["execution_unit"] = "RUB"
             execution_ok = bool(
-                len(ledger)
-                and ledger.entry.iloc[0] == bars.begin.iloc[1]
-                and gross.sum() > net.sum()
+                len(ledger) and ledger.entry.iloc[0] == bars.begin.iloc[1] and costs_ok
             )
         status["execution_ok"] = execution_ok if query.automatic else None
         status["passed"] = bool(status["passed"] and execution_ok)
