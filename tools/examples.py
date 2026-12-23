@@ -6,7 +6,7 @@ import nbformat as nb
 
 lessons = [
     ("Введение", "fw doctor --json"),
-    ("Данные AlgoPack · один раз на пустом кэше", "fw fetch --config configs/demo.yaml --json"),
+    ("Данные AlgoPack · один раз на пустом кэше", "fw setup --quotes demo"),
     ("Смена контрактов · нужен полный контрольный кэш первой группы", "fw explore --points BR H4"),
     ("Скользящие средние", "ma_cross"),
     ("Канал Дончиана", "donchian"),

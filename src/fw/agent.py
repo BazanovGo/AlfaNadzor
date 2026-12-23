@@ -51,11 +51,14 @@ class PointStudy(Model):
 
 def doctor() -> dict[str, Any]:
     import fw
+    from fw.releases import FILES, ROOT, TAG
 
     return dict(
         version=fw.__version__,
         python=sys.version.split()[0],
         key_present=bool(os.getenv("MOEX_ALGOPACK_KEY")),
+        release=TAG,
+        local_archives=sorted(k for k in FILES if (ROOT / (k + ".zip")).is_file()),
         dependencies={
             k: find_spec(k) is not None
             for k in ("vectorbt", "exchange", "jupyterlab", "ipywidgets", "mcp", "hmmlearn")
@@ -79,6 +82,10 @@ def points(path: Path) -> dict[str, Any]:
     q = study.data
     if q.source != "algopack" or not q.futures or len(q.tickers) != 1 or study.oos_from <= q.start:
         raise ValueError("Нужен один фьючерс AlgoPack и граница после начала IS")
+    if not (Path("data") / q.key).exists():
+        from fw.releases import materialize
+
+        materialize(q)
     raw = read(q, before=study.oos_from)
     ticker = q.tickers[0]
     bars = continuous(q, raw, ticker)
@@ -130,7 +137,11 @@ def points(path: Path) -> dict[str, Any]:
 
 def register(commands: Any) -> None:
     commands.add_parser("doctor", help="Local readiness without network requests")
-    commands.add_parser("setup").add_argument("--research", action="store_true")
+    from fw.releases import ASSETS
+
+    setup = commands.add_parser("setup")
+    setup.add_argument("--research", action="store_true")
+    setup.add_argument("--quotes", choices=("all", "none", "demo", *ASSETS), default="all")
     commands.add_parser("mcp", help="Local stdio server")
     commands.add_parser("points").add_argument("--config", type=Path, required=True)
 
@@ -147,12 +158,19 @@ def dispatch(a: argparse.Namespace) -> int:
         demo = Path("configs/demo.yaml")
         if not demo.exists():
             demo.write_text(DEMO, encoding="utf8")
+        from fw.releases import install, materialize
+
+        archives = install(a.quotes)
+        if archives:
+            materialize(PointStudy.model_validate(yaml.safe_load(DEMO)).data)
         if a.research:
             subprocess.run(
                 [sys.executable, "-m", "pip", "install", "--quiet", EXCHANGE],
                 check=True,
                 stdout=subprocess.DEVNULL,
             )
+        print(json.dumps(dict(**doctor(), archives=archives)))
+        return 0
     print(json.dumps(points(a.config) if a.action == "points" else doctor(), ensure_ascii=False))
     return 0
 
@@ -160,13 +178,13 @@ def dispatch(a: argparse.Namespace) -> int:
 def invoke(args: list[str]) -> dict[str, Any]:
     from fw.cli import run_cli
 
-    stream = io.StringIO()
-    with contextlib.redirect_stdout(stream), contextlib.redirect_stderr(stream):
+    stream, errors = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(stream), contextlib.redirect_stderr(errors):
         try:
             rc = run_cli(args)
         except SystemExit as exc:
             rc = int(exc.code or 0)
-    body = stream.getvalue().strip()
+    body = stream.getvalue().strip() or errors.getvalue().strip()
     try:
         inspect_text(body)
     except ValueError:

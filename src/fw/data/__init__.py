@@ -65,7 +65,16 @@ def quality(q: Query, x: pd.DataFrame) -> dict[str, Any]:
         | (x.volume < 0)
     )
     gaps = overlaps = 0
-    step = pd.tseries.frequencies.to_offset({"1M": "MS", "1Q": "QS"}.get(q.tf, q.tf))
+    aliases = {
+        "1M": "MS",
+        "1Q": "QS",
+        "M1": "1min",
+        "M5": "5min",
+        "M15": "15min",
+        "H1": "1h",
+        "H4": "4h",
+    }
+    step = pd.tseries.frequencies.to_offset(aliases.get(q.tf, q.tf))
     for _, g in x.groupby(["ticker", "secid"]):
         overlaps += int((g.begin <= g.end.shift()).sum())
         if isinstance(step, pd.tseries.offsets.Tick):
