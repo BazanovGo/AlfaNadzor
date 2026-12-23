@@ -174,6 +174,81 @@ def change_points(
 
 
 @njit(cache=True)
+def _optimal(u: Array, group: Array, least: int, penalty: float) -> Array:
+    """Exact penalized mean-shift partition (PELT). Independent of any processing block.
+
+    Maximizes sum(S_i^2 / n_i) - penalty * pieces, each piece having at least `least` bars.
+    A dominated start is dropped only `least` bars later, which keeps the optimum exact.
+    """
+    n = len(u)
+    out = np.full(n, -1, dtype=np.int64)
+    label = 0
+    a = 0
+    while a < n:
+        b = a
+        while b < n and group[b] == group[a]:
+            b += 1
+        m = b - a
+        c = np.zeros(m + 1)
+        for i in range(m):
+            c[i + 1] = c[i] + u[a + i]
+        best = np.full(m + 1, -np.inf)
+        best[0] = 0.0
+        back = np.zeros(m + 1, dtype=np.int64)
+        starts = np.empty(m + 1, dtype=np.int64)
+        expiry = np.empty(m + 1, dtype=np.int64)
+        count = 0
+        for t in range(least, m + 1):
+            s = t - least
+            if s == 0 or s >= least:
+                starts[count], expiry[count] = s, m + 1
+                count += 1
+            top, where = -np.inf, 0
+            for i in range(count):
+                d = c[t] - c[starts[i]]
+                v = best[starts[i]] + d * d / (t - starts[i])
+                if v > top:
+                    top, where = v, starts[i]
+            best[t], back[t] = top - penalty, where
+            kept = 0
+            for i in range(count):
+                d = c[t] - c[starts[i]]
+                stop = expiry[i]
+                if stop > m and best[starts[i]] + d * d / (t - starts[i]) <= best[t]:
+                    stop = t + least
+                if stop > t + 1:
+                    starts[kept], expiry[kept] = starts[i], stop
+                    kept += 1
+            count = kept
+        if m >= least:
+            t = m
+            while t > 0:
+                out[a + back[t] : a + t] = label
+                label += 1
+                t = back[t]
+        a = b
+    return out
+
+
+def optimal_points(
+    r: Array, sigma: Array, segment: Array, least: int, penalty: float
+) -> tuple[Array, Array]:
+    """Like change_points, with the exact partition of the whole history."""
+    u = r / np.r_[np.nan, sigma[:-1]]
+    ok = np.isfinite(u)
+    ids = np.full(len(r), -1, dtype=np.int64)
+    score = np.full(len(r), np.nan)
+    x = np.clip(u[ok], -5, 5)
+    found = _optimal(x, segment[ok].astype(np.int64), least, penalty)
+    ids[ok] = found
+    inside = found >= 0
+    if inside.any():
+        value = np.bincount(found[inside], x[inside]) / np.sqrt(np.bincount(found[inside]))
+        score[ok] = np.where(inside, value[found], np.nan)
+    return ids, score
+
+
+@njit(cache=True)
 def _first_piece(u: Array, ok: Array, horizon: int, least: int, cut: float) -> Array:
     n = len(u)
     out = np.full(n, np.nan)

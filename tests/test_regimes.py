@@ -137,3 +137,23 @@ def test_labels_on_cached_quotes() -> None:
         labels.classify(labels.displacement(1 / close, sigma, segment, h, "next"), 0.75),
     )
     assert np.array_equal(a, -b, equal_nan=True)
+
+
+def test_optimal_partition_is_exact() -> None:
+    """PELT with pruning equals the full dynamic program. Arithmetic only, no market claim."""
+    rng = np.random.default_rng(5)
+    least, penalty = 5, 6.0
+    for shift in (0.0, 1.5):
+        u = rng.standard_normal(160)
+        u[60:110] += shift
+        c = np.r_[0.0, np.cumsum(u)]
+        best = np.full(len(c), -np.inf)
+        best[0] = 0.0
+        for t in range(least, len(c)):
+            a = np.arange(0, t - least + 1)
+            best[t] = np.max(best[a] + (c[t] - c[a]) ** 2 / (t - a)) - penalty
+        ids = labels._optimal(u, np.zeros(len(u), dtype=np.int64), least, penalty)
+        size = np.bincount(ids)
+        size, total = size[size > 0], np.bincount(ids, u)
+        assert size.min() >= least
+        assert np.isclose(np.sum(total**2 / size) - penalty * len(size), best[-1])

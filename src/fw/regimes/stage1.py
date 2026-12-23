@@ -35,6 +35,10 @@ class Settings(Model):
     null_draws: int = Field(ge=2)
     null_bars: int = Field(ge=1000)
     seed: int
+    penalties: tuple[float, ...]
+    sign_draws: int = Field(ge=1)
+    matched_k: float = Field(gt=0)
+    bootstrap: int = Field(ge=100)
 
 
 def prices(q: Query, boundary: date) -> tuple[np.ndarray, np.ndarray, pd.Index]:
@@ -49,9 +53,9 @@ def prices(q: Query, boundary: date) -> tuple[np.ndarray, np.ndarray, pd.Index]:
 
 
 def scores(
-    close: np.ndarray, segment: np.ndarray, s: Settings, cut: float | None = None
+    close: np.ndarray, segment: np.ndarray, s: Settings, cut: float, penalty: float
 ) -> dict[str, np.ndarray]:
-    """Signed scores of labels 1 and 2, and of label 3 when its split threshold is known."""
+    """Signed scores of all labels."""
     r = labels.log_returns(close, segment)
     sigma = labels.trailing_sigma(r, s.sigma_window)
     known = np.isfinite(sigma)
@@ -62,23 +66,26 @@ def scores(
             if n >= 5:
                 scan = labels.scan_score(close, segment, n, mode)
                 out[f"{mode}_{n}_scan"] = np.where(known, scan, np.nan)
-            if cut is not None and mode == "next" and n >= 2 * s.least:
+            if mode == "next" and n >= 2 * s.least:
                 out[f"next_{n}_segments"] = labels.next_piece(r, sigma, segment, n, s.least, cut)
-    if cut is not None:
-        out["now_all_segments"] = labels.change_points(r, sigma, segment, s.least, cut)[1]
+    out["now_all_segments"] = labels.change_points(r, sigma, segment, s.least, cut)[1]
+    out["now_all_optimal"] = labels.optimal_points(r, sigma, segment, s.least, penalty)[1]
     return out
 
 
-def split_threshold(paths: list[np.ndarray], s: Settings) -> float:
+def split_threshold(
+    paths: list[np.ndarray],
+    s: Settings,
+    values: tuple[float, ...],
+    split: Callable[..., tuple[np.ndarray, np.ndarray]],
+) -> float:
     """Smallest threshold with an acceptable density of false change points."""
-    for cut in sorted(s.cuts):
+    for cut in sorted(values):
         changes = bars = 0
         for close in paths:
             zero = np.zeros(len(close), dtype=int)
             r = labels.log_returns(close, zero)
-            ids, _ = labels.change_points(
-                r, labels.trailing_sigma(r, s.sigma_window), zero, s.least, cut
-            )
+            ids, _ = split(r, labels.trailing_sigma(r, s.sigma_window), zero, s.least, cut)
             ids = ids[ids >= 0]
             changes += len(np.unique(ids)) - 1
             bars += len(ids)
@@ -92,6 +99,21 @@ def shares(label: np.ndarray) -> dict[str, float]:
     return {n: float(np.mean(x == v)) for n, v in (("up", 1), ("down", -1), ("flat", 0))}
 
 
+def excess(real: np.ndarray, noise: np.ndarray, block: int, s: Settings) -> list[float] | None:
+    """95% block bootstrap interval of the trend share above the control."""
+    rng = np.random.default_rng(s.seed)
+    draws = []
+    for label in (real, noise):
+        x = np.abs(label[~np.isnan(label)])
+        count = len(x) // block
+        if count < 20:
+            return None
+        means = x[: count * block].reshape(count, block).mean(axis=1)
+        draws.append(np.array([rng.choice(means, count).mean() for _ in range(s.bootstrap)]))
+    low, high = np.quantile(draws[0] - draws[1], [0.025, 0.975])
+    return [float(low), float(high)]
+
+
 def study(q: Query, boundary: date, s: Settings) -> dict[str, Any]:
     close, segment, clock = prices(q, boundary)
     r = labels.log_returns(close, segment)
@@ -101,20 +123,32 @@ def study(q: Query, boundary: date, s: Settings) -> dict[str, Any]:
         return null.path(null.shuffled(r, s.null_block, rng)[: s.null_bars])
 
     fit = [draw() for _ in range(s.null_draws)]
-    cut = split_threshold(fit, s)
+    cut = split_threshold(fit, s, s.cuts, labels.change_points)
+    penalty = split_threshold(fit, s, s.penalties, labels.optimal_points)
 
     def pooled(paths: list[np.ndarray]) -> dict[str, np.ndarray]:
-        found = [scores(p, np.zeros(len(p), dtype=int), s, cut) for p in paths]
+        found = [scores(p, np.zeros(len(p), dtype=int), s, cut, penalty) for p in paths]
         return {k: np.concatenate([f[k] for f in found]) for k in found[0]}
 
-    calibrated = {
-        k: float(np.nanquantile(np.abs(v), 1 - s.false_trend))
-        for k, v in pooled(fit).items()
-        if not k.endswith("displacement")
-    }
+    noise_fit = pooled(fit)
+
+    def allowed(key: str) -> float:
+        """False trend share of displacement on the same window, the longest one for 'all'."""
+        mode, n, _ = key.split("_")
+        n = str(max(s.now_lengths)) if n == "all" else n
+        z = noise_fit[f"{mode}_{n}_displacement"]
+        return float(np.mean(np.abs(z[~np.isnan(z)]) > s.matched_k))
+
+    calibrated = {}
+    for key, v in noise_fit.items():
+        if not key.endswith("displacement"):
+            calibrated[key] = float(np.nanquantile(np.abs(v), 1 - s.false_trend))
+            calibrated[f"{key}_matched"] = float(np.nanquantile(np.abs(v), 1 - allowed(key)))
     # Fresh draws: the control must not reuse the draws that set the thresholds.
     control = pooled([draw() for _ in range(s.null_draws)])
-    real = scores(close, segment, s, cut)
+    # Second control: the order of volatility is kept, only the direction is random.
+    steady = pooled([null.path(null.signed(r, s.null_block, rng)) for _ in range(s.sign_draws)])
+    real = scores(close, segment, s, cut, penalty)
 
     def expand(source: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
         out = {}
@@ -123,17 +157,23 @@ def study(q: Query, boundary: date, s: Settings) -> dict[str, Any]:
                 for k in s.k:
                     out[f"{key}_{k}"] = labels.classify(score, k)
             else:
-                out[key] = labels.classify(score, calibrated[key])
+                for name in (key, f"{key}_matched"):
+                    out[name] = labels.classify(score, calibrated[name])
         return out
 
-    marks, noise = expand(real), expand(control)
+    marks, noise, calm = expand(real), expand(control), expand(steady)
     table = {}
     for key, label in marks.items():
         runs = labels.durations(label)
+        window = key.split("_")[1]
+        block = 5000 if window == "all" else max(250, 5 * int(window))
         table[key] = dict(
             n=int((~np.isnan(label)).sum()),
             real=shares(label),
             null=shares(noise[key]),
+            signed=shares(calm[key]),
+            excess=excess(label, noise[key], block, s),
+            excess_signed=excess(label, calm[key], block, s),
             duration={
                 name: dict(
                     runs=len(v),
@@ -149,7 +189,10 @@ def study(q: Query, boundary: date, s: Settings) -> dict[str, Any]:
         for mode, lengths in (("now", s.now_lengths), ("next", s.horizons)):
             for n in lengths:
                 third = "now_all_segments" if mode == "now" else f"next_{n}_segments"
-                names = [f"{mode}_{n}_displacement_{k}" for k in s.k] + [f"{mode}_{n}_scan", third]
+                names = [f"{mode}_{n}_displacement_{k}" for k in s.k]
+                for base in (f"{mode}_{n}_scan", third, "now_all_optimal"):
+                    if mode == "now" or not base.startswith("now"):
+                        names += [base, f"{base}_matched"]
                 names = [x for x in names if x in source]
                 for i, a in enumerate(names):
                     for b in names[i + 1 :]:
@@ -173,6 +216,7 @@ def study(q: Query, boundary: date, s: Settings) -> dict[str, Any]:
         cutoff=str(boundary),
         checksum=manifest(q)["checksum"],
         split_threshold=cut,
+        penalty=penalty,
         thresholds=calibrated,
         labels=table,
         kappa=agreement(marks),

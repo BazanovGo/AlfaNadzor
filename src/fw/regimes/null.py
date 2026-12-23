@@ -19,6 +19,14 @@ def shuffled(r: np.ndarray, block: int, rng: np.random.Generator) -> np.ndarray:
     return np.concatenate([valid[a : a + block] for a in rng.permutation(starts)])
 
 
+def signed(r: np.ndarray, block: int, rng: np.random.Generator) -> np.ndarray:
+    """Random sign for every block, in place: volatility keeps its order, trends do not."""
+    valid = r[~np.isnan(r)]
+    valid = valid - valid.mean()
+    signs = rng.choice(np.array([-1.0, 1.0]), len(valid) // block + 1)
+    return valid * np.repeat(signs, block)[: len(valid)]
+
+
 def path(r: np.ndarray) -> np.ndarray:
     """Close index of a return sequence, one bar longer than the returns."""
     return np.exp(np.r_[0.0, np.cumsum(r)])
