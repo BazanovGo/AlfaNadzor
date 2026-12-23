@@ -32,10 +32,7 @@ def config(name: str) -> Path:
 
 def call(action: str, name: str) -> dict[str, Any]:
     path = config(name)
-    if action == "points":
-        from fw.agent import points
-
-        return dict(ok=True, exit_code=0, result=points(path))
+    # Children must not inherit the protocol stdin, on Windows they block on its pending read.
     proc = subprocess.run(
         [sys.executable, "-X", "utf8", "-m", "fw.cli", action, "--config", str(path), "--json"],
         capture_output=True,
@@ -95,6 +92,7 @@ def serve() -> None:
         p = subprocess.run(
             [sys.executable, "-X", "utf8", "-m", "fw.cli", "deep", *args, "--json"],
             capture_output=True,
+            stdin=subprocess.DEVNULL,
             timeout=7200,
         )
         return dict(json.loads(p.stdout))
@@ -123,14 +121,14 @@ def serve() -> None:
             "controls", "analyze", "patterns", "deep", "falsify", "notebook", "verdict"
         ],
     ) -> dict[str, Any]:
-        """Analyze includes Walk Forward, Monte Carlo and PBO. Falsify uses OOS. Writes local reports."""
+        """Analyze includes Walk Forward, Monte Carlo and PBO. Falsify uses OOS. Verdict only when the user asks. Writes local reports."""
         return call(action, name)
 
     @app.tool()
     def get_report(
         name: str = "demo", kind: Literal["summary", "analyze", "falsify", "patterns"] = "summary"
     ) -> dict[str, Any]:
-        """Read summary or statistical results from a completed study."""
+        """Read data and open questions of a study. Ask the user these questions, never reject early."""
         obj = yaml.safe_load(config(name).read_text(encoding="utf-8-sig"))
         if "cash" in obj:
             key = digest(Study.model_validate(obj).model_dump(mode="json"))
@@ -146,12 +144,19 @@ def serve() -> None:
             key = digest(
                 dict(config=q.model_dump(mode="json"), checksum=manifest(q.data)["checksum"])
             )
-            path = Path("notebooks") / ("points_" + key[:20]) / "summary.json"
+            from fw.reporting.layout import locate
+
+            path = locate("points_" + key[:20]) / "summary.json"
         body = path.read_text(encoding="utf8")
         inspect_text(body)
         data = json.loads(body)
         if kind == "summary" and "metrics" in data:
-            return dict(metrics=data["metrics"], verdict=call("verdict", name))
+            brief = path.with_suffix(".research.json")
+            if not brief.exists():
+                raise ValueError("Run research notebook first")
+            body = brief.read_text(encoding="utf8")
+            inspect_text(body)
+            return dict(json.loads(body))
         return dict(data)
 
     @app.tool()
@@ -165,11 +170,11 @@ def serve() -> None:
     def inspect_trade(
         report: str, number: int, around: Literal["entry", "exit"] = "entry", context: int = 10
     ) -> dict[str, Any]:
-        """Private local trade and candles. Only request when user permits disclosing to their agent."""
+        """Private local trade and candles. Report id like SMA/01_name. Only request when user permits disclosing to their agent."""
         from fw.reporting.explore import load_explorer
 
         if (
-            not re.fullmatch(r"(?:points_[0-9a-f]{20}|[0-9]+_[\w.-]+)", report)
+            not re.fullmatch(r"(?:[\w-]+/)?(?:points_[0-9a-f]{20}|[0-9]+_[\w.-]+)", report)
             or not 1 <= context <= 50
         ):
             raise ValueError("Invalid report or window")

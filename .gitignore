@@ -2,7 +2,10 @@
 .env*
 !.env.example
 /data/
-/notebooks/*/
+/notebooks/*/*/
+!/notebooks/*/figures/
+/notebooks/*/*.json
+/notebooks/*/*.html
 *.parquet
 *.csv
 .venv/

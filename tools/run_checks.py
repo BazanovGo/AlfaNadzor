@@ -1,11 +1,30 @@
 """Run from the repository root before any commit. Never echo file contents."""
 
+import io
 import json
 import subprocess
 import sys
 from pathlib import Path
 
 from fw.core.security import inspect_notebook, inspect_text
+
+
+def allowed_in_notebooks(path: Path) -> bool:
+    """Pages, notebooks and P&L figures only. Local results sit one level deeper."""
+    parts = path.parts[1:]
+    if path.suffix == ".png":
+        return len(parts) == 3 and parts[1] == "figures"
+    return len(parts) <= 2 and (path.name in ("README.md", ".gitkeep") or path.suffix == ".ipynb")
+
+
+def inspect_image(data: bytes) -> None:
+    from PIL import Image
+
+    with Image.open(io.BytesIO(data)) as image:
+        if image.format != "PNG":
+            raise ValueError("Ожидается PNG")
+        image.load()
+        inspect_text(json.dumps(image.info, default=str, ensure_ascii=False))
 
 
 def scan() -> None:
@@ -24,11 +43,16 @@ def scan() -> None:
             raise ValueError("Локальные данные или секретный файл попали в список Git")
         if path.suffix in {".csv", ".parquet", ".zip", ".pkl", ".feather"}:
             raise ValueError("Архивы и данные запрещены в Git")
+        if path.parts[0] == "notebooks" and not allowed_in_notebooks(path):
+            raise ValueError("Локальные результаты исследования попали в список Git")
         staged = subprocess.run(["git", "show", ":" + item], capture_output=True, check=False)
         versions = [staged.stdout] if staged.returncode == 0 else []
         if path.is_file():
             versions.append(path.read_bytes())
         for data in versions:
+            if path.suffix == ".png":
+                inspect_image(data)
+                continue
             text = data.decode("utf-8-sig")
             inspect_text(text)
             if path.suffix == ".ipynb":

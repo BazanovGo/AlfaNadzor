@@ -50,7 +50,7 @@ result = invoke(['points','--config',str(path)])
     if i == 12:
         cells.append(
             nb.v4.new_code_cell(
-                "from fw.reporting.explore import load_explorer\nassert result['ok']\nload_explorer(Path(result['result']['report']).parent.name).show()"
+                "from fw.reporting.explore import load_explorer\nassert result['ok']\nstudy = load_explorer(Path(result['result']['report']).parent.name)\ndisplay(study.overview())\nstudy.show()"
             )
         )
     nb.write(nb.v4.new_notebook(cells=cells), path)

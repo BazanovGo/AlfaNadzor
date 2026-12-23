@@ -34,4 +34,5 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    # A blocked server must fail the check instead of holding it for hours.
+    asyncio.run(asyncio.wait_for(main(), timeout=300))
