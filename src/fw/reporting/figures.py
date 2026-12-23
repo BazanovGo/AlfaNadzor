@@ -35,7 +35,7 @@ VERDICTS = {
     "REJECT": ("✖ Отклонено", "#d03b3b"),
     "BLOCKED": ("✖ Контроль не пройден", "#d03b3b"),
     "IS_ONLY": ("● Только IS", "#7d8fab"),
-    "POINTS": ("● Без вердикта", "#7d8fab"),
+    "RESEARCH": ("◆ Идёт исследование", "#3987e5"),
 }
 METHOD = {
     True: [
@@ -63,6 +63,7 @@ class View:
     curves: dict[tuple[str, str], pd.Series]
     trades: pd.DataFrame
     records: list[dict[str, Any]]
+    anatomy: dict[str, Any]
 
     @property
     def mode(self) -> str:
@@ -356,7 +357,7 @@ def dashboard(v: View) -> bytes:
         ax.legend(loc="lower left", bbox_to_anchor=(0, 1.0), ncol=4, fontsize=9.5, labelcolor=INK2)
         _card(fig, 8.1, y, 5.3, 4.2, "Просадка", "от максимума внутри периода")
         _money(_plot(fig, 9.1, y + 0.5, 4.0, 2.7, "drawdown"), v, "drawdown")
-        ax = _card(fig, 13.6, y, 6.1, 4.2, "Вердикт")
+        ax = _card(fig, 13.6, y, 6.1, 4.2, "Этап")
         text, color = VERDICTS[c["label"]]
         ax.text(
             0.45,
@@ -488,6 +489,50 @@ def trade_chart(v: View) -> bytes:
         _bars(ax, range(len(table)), table["P&L"], 0.7)
         step = len(table) // 7 + 1
         ax.set_xticks(range(0, len(table), step), [str(i) for i in table.index[::step]])
+        fig.text(0.3 / 20, 0.12 / height, FOOTER, fontsize=9.5, color=MUTED)
+        return _png(fig)
+
+
+def pattern_chart(v: View) -> bytes:
+    """Mean P&L by conditions known before entry. IS only."""
+    from matplotlib import rc_context
+    from matplotlib.figure import Figure
+
+    factors = v.anatomy["factors"]
+    rows = max(1, -(-len(factors) // 4))
+    height = 1.9 + 3.7 * rows
+    with rc_context(RC):
+        fig = Figure(figsize=(20, height))
+        fig.text(
+            0.5,
+            1 - 0.3 / height,
+            _short(f"{v.card['folder']} · {v.card['name']} · закономерности сделок на IS", 80),
+            ha="center",
+            va="top",
+            fontsize=24,
+            fontweight="bold",
+        )
+        fig.text(
+            0.5,
+            1 - 0.9 / height,
+            f"Средний P&L позиции, {v.card['unit']}, и число позиций по условиям, известным до входа. "
+            "p с поправкой Холма: чем больше, тем вероятнее случайность",
+            ha="center",
+            va="top",
+            fontsize=12.5,
+            color=INK2,
+        )
+        if not factors:
+            text = f"Позиций {v.anatomy['positions']}. Для сравнения групп их мало"
+            fig.text(0.5, 0.4, text, ha="center", fontsize=18)
+        for i, f in enumerate(factors):
+            x, y = 0.3 + 4.87 * (i % 4), height - 5.1 - 3.7 * (i // 4)
+            _card(fig, x, y, 4.75, 3.55, f["title"], f"p = {f['p_holm']:.3f}")
+            ax = _plot(fig, x + 0.85, y + 0.75, 3.65, 1.85, f["key"])
+            means = pd.Series([g["mean"] for g in f["groups"]])
+            _bars(ax, range(len(means)), means, 0.7)
+            labels = [f"{g['group']}\n{g['n']}" for g in f["groups"]]
+            ax.set_xticks(range(len(means)), labels, fontsize=9)
         fig.text(0.3 / 20, 0.12 / height, FOOTER, fontsize=9.5, color=MUTED)
         return _png(fig)
 

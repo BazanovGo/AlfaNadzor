@@ -50,7 +50,7 @@ def outcome(card: dict[str, Any], period: str) -> str:
 
 
 def verdict(card: dict[str, Any]) -> str:
-    return VERDICTS[card["label"]][0]
+    return VERDICTS.get(card["label"], VERDICTS["RESEARCH"])[0]
 
 
 def write(path: Path, body: list[str], notes: str = "") -> None:
@@ -83,7 +83,7 @@ def strategy_page(folder: Path) -> list[dict[str, Any]]:
             "Вариантов",
             "P&L IS",
             "P&L OOS",
-            "Вердикт",
+            "Этап",
         ],
         [
             [
@@ -110,11 +110,16 @@ def strategy_page(folder: Path) -> list[dict[str, Any]]:
             "",
             f"- [Ноутбук исследования]({book}) — конфигурация, метрики, контрольные испытания",
             f"- [Последовательность сделок]({book}#Trades) — раздел Trades в ноутбуке",
+            f"- [Закономерности прибылей и убытков]({book}#Patterns) — раздел Patterns, только IS",
             f"- [Сделки на свечах]({up}{quote((EXPLORE / folder.name / stem).as_posix())}.ipynb) — "
             "локальный ноутбук, открывается в JupyterLab на компьютере с данными",
             "",
         ]
-        for suffix, title in (("", "Результаты"), ("_trades", "Сделки")):
+        for suffix, title in (
+            ("", "Результаты"),
+            ("_trades", "Сделки"),
+            ("_patterns", "Закономерности"),
+        ):
             image = "figures/" + quote(stem + suffix) + ".png"
             body += [f"[![{title} {stem}]({image})]({book})", ""]
         body += table(
@@ -149,6 +154,12 @@ def strategy_page(folder: Path) -> list[dict[str, Any]]:
             f"P&L и просадка, {c['unit']}. Параметры — `{json.dumps(c['params'], ensure_ascii=False)}`.",
             "",
         ]
+        body += ["**Вопросы: что делать с этими данными дальше**", ""]
+        body += [
+            f"{i}. **{q['topic']}.** {q['data']} {q['question']} _{'; '.join(q['options'])}._"
+            for i, q in enumerate(c.get("questions", []), 1)
+        ]
+        body += [""]
     body += ["Исторический бэктест. Не является торговой рекомендацией."]
     write(folder / "README.md", body, NOTES)
     return studies
@@ -179,7 +190,7 @@ def rebuild() -> None:
             ]
         )
     if rows:
-        body += table(["Стратегия", "Правило", "Инструменты", "Исследований", "Вердикты"], rows)
+        body += table(["Стратегия", "Правило", "Инструменты", "Исследований", "Этап"], rows)
     else:
         body += ["Здесь появятся папки стратегий по мере публикации исследований.", ""]
     early = sorted(ROOT.glob("[0-9]*_*.ipynb"), reverse=True)

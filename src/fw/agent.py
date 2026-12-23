@@ -109,6 +109,7 @@ def points(path: Path) -> dict[str, Any]:
     from fw.reporting import export_points
     from fw.reporting.explore import companion
     from fw.reporting.layout import ROOT, strategy_folder
+    from fw.research.anatomy import study_trades
 
     report = f"{strategy_folder(study.strategy)}/points_{digest(info)[:20]}"
     folder = ROOT / report
@@ -130,10 +131,13 @@ def points(path: Path) -> dict[str, Any]:
     if len(daily) > 1 and np.std(daily) > 0:
         result["daily_sharpe"] = float(daily.mean() / daily.std())
     folder.mkdir(parents=True, exist_ok=True)
-    ledger.assign(period="IS", mode="gross").to_parquet(folder / "trades.parquet")
+    ledger = ledger.assign(period="IS", mode="gross")
+    ledger.to_parquet(folder / "trades.parquet")
+    anatomy = study_trades(ledger, {ticker: bars}, seed=study.seed, draws=999, unit="п.")
+    result.update(stage="research", questions=anatomy["questions"])
     daily.rename("gross_points").to_frame().to_parquet(folder / "daily.parquet")
     equity.rename("gross_points").to_frame().to_parquet(folder / "curve.parquet")
-    for name, obj in [("run", info), ("summary", result)]:
+    for name, obj in [("run", info), ("summary", result), ("anatomy", anatomy)]:
         (folder / f"{name}.json").write_text(
             json.dumps(obj, ensure_ascii=False, allow_nan=False), encoding="utf8"
         )

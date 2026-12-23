@@ -71,5 +71,7 @@ def test_offline_demo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert "image/png" in outputs and "entry_price" not in outputs
     from fw.reporting.explore import load_explorer
 
+    assert result["stage"] == "research" and result["questions"]
+    assert "Вердикт" not in page and (folder / f"figures/{stem}_patterns.png").is_file()
     detail = load_explorer(f"CONTROL/{stem}").window(0)
     assert not detail["raw"].empty and detail["trade"].secid == "BRJ3"

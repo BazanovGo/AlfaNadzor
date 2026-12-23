@@ -123,14 +123,14 @@ def serve() -> None:
             "controls", "analyze", "patterns", "deep", "falsify", "notebook", "verdict"
         ],
     ) -> dict[str, Any]:
-        """Analyze includes Walk Forward, Monte Carlo and PBO. Falsify uses OOS. Writes local reports."""
+        """Analyze includes Walk Forward, Monte Carlo and PBO. Falsify uses OOS. Verdict only when the user asks. Writes local reports."""
         return call(action, name)
 
     @app.tool()
     def get_report(
         name: str = "demo", kind: Literal["summary", "analyze", "falsify", "patterns"] = "summary"
     ) -> dict[str, Any]:
-        """Read summary or statistical results from a completed study."""
+        """Read data and open questions of a study. Ask the user these questions, never reject early."""
         obj = yaml.safe_load(config(name).read_text(encoding="utf-8-sig"))
         if "cash" in obj:
             key = digest(Study.model_validate(obj).model_dump(mode="json"))
@@ -153,7 +153,12 @@ def serve() -> None:
         inspect_text(body)
         data = json.loads(body)
         if kind == "summary" and "metrics" in data:
-            return dict(metrics=data["metrics"], verdict=call("verdict", name))
+            brief = path.with_suffix(".research.json")
+            if not brief.exists():
+                raise ValueError("Run research notebook first")
+            body = brief.read_text(encoding="utf8")
+            inspect_text(body)
+            return dict(json.loads(body))
         return dict(data)
 
     @app.tool()

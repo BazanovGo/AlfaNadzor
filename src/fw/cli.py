@@ -99,6 +99,10 @@ def parser() -> argparse.ArgumentParser:
             cmd.add_argument("--oos-from", type=date.fromisoformat)
         if action in ("backtest", "optimize"):
             cmd.add_argument("--override-controls", action="store_true")
+        if action == "notebook":
+            cmd.add_argument(
+                "--final", action="store_true", help="Показать формальный вердикт на странице"
+            )
     return root
 
 
@@ -236,6 +240,8 @@ def dispatch(args: argparse.Namespace) -> int:
     from fw.core.config import digest
     from fw.optimize import investigate
     from fw.reporting import export, replay
+    from fw.reporting.layout import EXPLORE
+    from fw.research.runner import store_report
 
     study = load(args.config)
     if getattr(args, "oos_from", None):
@@ -263,10 +269,24 @@ def dispatch(args: argparse.Namespace) -> int:
         state.write_text(
             json.dumps(result.info, ensure_ascii=False, allow_nan=False), encoding="utf-8"
         )
-    if args.action != "verdict":
-        print(export(result))
-    print(json.dumps(result.info["verdict"], ensure_ascii=False))
-    return int(result.info["verdict"]["label"] == "BLOCKED")
+    passed = result.info["controls"]["passed"] or result.info["override"]
+    if args.action == "verdict":
+        print(json.dumps(result.info["verdict"], ensure_ascii=False))
+        return int(not passed)
+    # A study returns data and questions. The verdict needs its own command.
+    target, page = export(result, final=getattr(args, "final", False))
+    brief = dict(
+        stage="final" if getattr(args, "final", False) else "research",
+        notebook=target.as_posix(),
+        explorer=(EXPLORE / target.parent.name / target.name).as_posix(),
+        page=(target.parent / "README.md").as_posix(),
+        controls_passed=result.info["controls"]["passed"],
+        metrics=result.info["metrics"],
+        questions=page.anatomy["questions"],
+    )
+    store_report(state.with_suffix(".research.json"), brief)
+    print(json.dumps(brief, ensure_ascii=False))
+    return int(not passed)
 
 
 def main(argv: list[str] | None = None) -> int:

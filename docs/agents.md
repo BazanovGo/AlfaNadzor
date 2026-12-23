@@ -47,6 +47,7 @@ python -m jupyterlab
 * download_data, check_data_quality, run_backtest — загрузка, проверка и расчёт. Для name укажите имя YAML из configs без расширения, например demo. По умолчанию unit равен points.
 * optimize_strategy фиксирует параметры и открывает OOS. Вызывайте только после согласования.
 * research принимает controls, analyze, patterns, deep, falsify, notebook или verdict. В analyze объединены Walk-Forward, CPCV, PBO и Monte Carlo.
+* Ответы на расчёт содержат stage, metrics и questions. Пока идёт исследование, вердикта в них нет. Агент задаёт вопросы пользователю. Вердикт запрашивается действием verdict.
 * get_report, compare_experiments, analyze_portfolio — отчёты и сопоставление исследований.
 * inspect_trade принимает имя каталога отчёта, номер строки и окно до 50 баров с каждой стороны. Плагины стратегий отключены для входных конфигов MCP. Работайте в доверенной локальной копии.
 

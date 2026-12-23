@@ -18,18 +18,30 @@ from fw import __version__
 from fw.core import Study, strategies
 from fw.core.config import digest
 from fw.core.security import inspect_notebook, inspect_text
+from fw.data import read
+from fw.data.series import continuous
 from fw.optimize import Research, investigate
 from fw.reporting.catalog import cards, rebuild
 from fw.reporting.explore import CHDIR, companion
-from fw.reporting.figures import VERDICTS, View, calendar, dashboard, trade_chart
+from fw.reporting.figures import (
+    VERDICTS,
+    View,
+    calendar,
+    dashboard,
+    pattern_chart,
+    trade_chart,
+)
 from fw.reporting.layout import EXPLORE, ROOT, locate, next_stem, strategy_folder
+from fw.research.anatomy import study_trades
 
 __all__ = [
     "calendar",
     "chart",
     "dashboard",
     "export",
+    "factors",
     "export_points",
+    "pattern_chart",
     "point_view",
     "replay",
     "tables",
@@ -96,9 +108,53 @@ def make_card(config: dict[str, Any], **values: Any) -> dict[str, Any]:
     )
 
 
-def view(r: Research) -> View:
+def factors(v: View) -> pd.DataFrame:
+    """Condition groups of the anatomy as one table."""
+    names = dict(n="Позиций", pnl="P&L", mean="Средний", win_rate="Доля прибыльных")
+    names |= dict(profit_factor="Profit factor", rest="P&L остальных")
+    rows = [
+        {"Условие": f["title"], "Группа": g["group"]}
+        | {title: g[k] for k, title in names.items()}
+        | {"p Холм": f["p_holm"]}
+        for f in v.anatomy["factors"]
+        for g in f["groups"]
+    ]
+    return pd.DataFrame(rows, columns=["Условие", "Группа", *names.values(), "p Холм"])
+
+
+def ask(questions: list[dict[str, Any]]) -> str:
+    return "\n\n".join(
+        f"{i}. **{q['topic']}.** {q['data']}\n\n   {q['question']} {'; '.join(q['options'])}."
+        for i, q in enumerate(questions, 1)
+    )
+
+
+def stage(info: dict[str, Any], final: bool) -> dict[str, str]:
+    """A verdict appears only when the researcher asks for it."""
+    if final:
+        return dict(label=info["verdict"]["label"], reason=info["verdict"]["reason"])
+    reason = "Данные собраны для изучения сделок. Формальная оценка проводится по запросу."
+    if not info["controls"]["passed"]:
+        reason += " Контроль расчётов не пройден, проверьте данные до выводов."
+    return dict(label="RESEARCH", reason=reason)
+
+
+def view(r: Research, final: bool = False) -> View:
     """Same shape for the page, the notebook and the HTML report."""
     info = r.info
+    study = Study.model_validate(info["config"])
+    trades = tables(r)[2]
+    raw = read(study.data, before=study.oos_from)
+    anatomy = study_trades(
+        trades.loc[(trades.period == "IS") & (trades["mode"] == "net")],
+        {t: continuous(study.data, raw, t) for t in study.data.tickers},
+        seed=study.seed,
+        draws=study.permutations,
+        unit="RUB",
+        gross=r.runs["IS"]["gross"].pnl,
+        net=r.runs["IS"]["net"].pnl,
+        oos_opened="OOS" in r.runs,
+    )
     records = info["selection"]["records"]
     clock = [run.equity.index for modes in r.runs.values() for run in modes.values()]
     card = make_card(
@@ -110,15 +166,15 @@ def view(r: Research) -> View:
         trials=info["trials"],
         unit="RUB",
         metrics=info["metrics"],
-        label=info["verdict"]["label"],
-        reason=info["verdict"]["reason"],
+        questions=anatomy["questions"],
+        **stage(info, final),
     )
     curves = {
         (period, mode): run.equity - info["config"]["cash"]
         for period, modes in r.runs.items()
         for mode, run in modes.items()
     }
-    return View(card, curves, tables(r)[2], records if info["config"]["grid"] else [])
+    return View(card, curves, trades, records if info["config"]["grid"] else [], anatomy)
 
 
 def chart(r: Research) -> bytes:
@@ -154,6 +210,7 @@ def publish(v: View, stem: str, sections: list[Any], load: str) -> Path:
     figures = folder / "figures"
     figures.mkdir(parents=True, exist_ok=True)
     images = {stem: dashboard(v), stem + "_trades": trade_chart(v)}
+    images[stem + "_patterns"] = pattern_chart(v)
     md, code = nb.v4.new_markdown_cell, nb.v4.new_code_cell
     now = datetime.now(ZoneInfo("Europe/Moscow")).isoformat(timespec="seconds")
     c = v.card
@@ -163,17 +220,18 @@ def publish(v: View, stem: str, sections: list[Any], load: str) -> Path:
             f"# {c['folder']} · {stem}\n\n{now} · AlfaNadzor {__version__} · {commit()} · seed {c['seed']}\n\n"
             f"**{VERDICTS[c['label']][0]}** · {c['strategy']} · {', '.join(c['tickers'])} · {c['tf']}\n\n"
             "[Описание стратегии](README.md) · [Все исследования](../README.md) · "
-            "[Результаты](#Results) · [Разбор сделок](#Trades) · "
+            "[Результаты](#Results) · [Разбор сделок](#Trades) · [Закономерности](#Patterns) · "
+            "[Вопросы](#Next) · "
             f"[Сделки на свечах, локально]({local})"
         ),
         md(f"## Правило\n\n{c['rule']}\n\nПараметры выбранного варианта" + pretty(c["params"])),
         code(
             "import os\nfrom pathlib import Path\nfrom IPython.display import display, Image\n"
-            "from fw.reporting import calendar, dashboard, trade_chart\n"
+            "from fw.reporting import calendar, dashboard, factors, pattern_chart, trade_chart\n"
             f"{CHDIR}\n{load}"
         ),
         # JupyterLab follows links to ASCII headings only.
-        md("## Results\n\n**Результаты.** Карта перебора, капитал, просадка и вердикт."),
+        md("## Results\n\n**Результаты.** Карта перебора, капитал и просадка."),
         code("Image(data=dashboard(study))"),
         *sections,
         md(
@@ -196,7 +254,25 @@ def publish(v: View, stem: str, sections: list[Any], load: str) -> Path:
         ),
         md("### Начало последовательности"),
         code("trades[columns].head(12)"),
-        md(f"## Вердикт\n\n**{VERDICTS[c['label']][0]}.** {c['reason']}\n\n{DISCLAIMER}"),
+        md(
+            "## Patterns\n\n**Закономерности прибыльных и убыточных сделок.** Только IS. Условия "
+            "известны до входа, поэтому пригодны для фильтра. Столбец «P&L остальных» — арифметика "
+            "без этой группы, а не результат фильтра. Его нужно проверить отдельным расчётом."
+        ),
+        code("Image(data=pattern_chart(study))"),
+        code("factors(study)"),
+        md(
+            "### Серии убытков\n\nНомера first_id и last_id открываются в локальном ноутбуке "
+            "вызовом `study.show(ID)`."
+        ),
+        code("import pandas as pd\npd.DataFrame(study.anatomy['streaks'])"),
+        md(
+            "### Прибыльные и убыточные позиции\n\nЭти величины известны только после входа. "
+            "Они помогают менять выход и не годятся для фильтра входа."
+        ),
+        code("pd.DataFrame(study.anatomy['contrast'])"),
+        md(f"## Next\n\n**Вопросы исследователю**\n\n{ask(c['questions'])}"),
+        md(f"## Этап\n\n**{VERDICTS[c['label']][0]}.** {c['reason']}\n\n{DISCLAIMER}"),
     ]
     book = nb.v4.new_notebook(
         cells=cells,
@@ -221,11 +297,11 @@ def publish(v: View, stem: str, sections: list[Any], load: str) -> Path:
     return target
 
 
-def export(r: Research) -> Path:
+def export(r: Research, final: bool = False) -> tuple[Path, View]:
     info = r.info
     cfg = info["config"]
     inspect_text(json.dumps(info, ensure_ascii=False))
-    v = view(r)
+    v = view(r, final)
     folder, stem = place(v)
     side = folder / stem
     side.mkdir(exist_ok=True)
@@ -238,7 +314,7 @@ def export(r: Research) -> Path:
         "<!doctype html><meta charset=utf-8><title>" + html.escape(stem) + "</title>"
         "<style>body{font:15px system-ui;margin:3rem}table{border-collapse:collapse}"
         "td,th{padding:.35rem;border:1px solid #ccc}img{max-width:100%}</style>"
-        f"<h1>{html.escape(stem)}</h1><p>{html.escape(str(info['verdict']))}</p>"
+        f"<h1>{html.escape(stem)}</h1><p>{html.escape(v.card['reason'])}</p>"
         f"<p>Обход controls: {info['override']}</p><img src='data:image/png;base64,{encoded}'>"
         + summary.to_html()
         + grid.to_html()
@@ -246,6 +322,11 @@ def export(r: Research) -> Path:
     )
     (side / "report.html").write_text(page, encoding="utf-8")
     (side / "run.json").write_text(json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8")
+    (side / "anatomy.json").write_text(
+        json.dumps(v.anatomy, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    # Public notebook carries the verdict only after an explicit request.
+    shown = info if final else {k: x for k, x in info.items() if k != "verdict"}
     md, code = nb.v4.new_markdown_cell, nb.v4.new_code_cell
     sections = [
         code("summary, grid, _ = tables(result)\ndisplay(summary)\ndisplay(grid.head(10))"),
@@ -257,25 +338,28 @@ def export(r: Research) -> Path:
         md(f"## Контрольные испытания · обход {info['override']}" + pretty(info["controls"])),
         md(
             f"## Проверено вариантов IS — {info['trials']}\n\nDSR и блочная рандомизация с поправкой Бонферрони."
-            + pretty(info["verdict"])
+            + (pretty(info["verdict"]) if final else "")
         ),
     ]
     load = (
         "import json\nfrom fw.reporting import replay, tables, view\n"
-        f"info = json.loads({json.dumps(info, ensure_ascii=False)!r})\n"
+        f"info = json.loads({json.dumps(shown, ensure_ascii=False)!r})\n"
         # The verdict may be capped by a falsification report, replay restores only the run.
-        "result = replay(info)\nresult.info['verdict'] = info['verdict']\nstudy = view(result)"
+        "result = replay(info)\n"
+        + ("result.info['verdict'] = info['verdict']\n" if final else "")
+        + f"study = view(result, final={final})"
     )
     target = publish(v, stem, sections, load)
-    print(companion(f"{v.card['folder']}/{stem}"))
-    return target
+    companion(f"{v.card['folder']}/{stem}")
+    return target, v
 
 
 def point_view(report: str) -> View:
-    """Saved gross point study. No replay of the strategy, no verdict."""
+    """Saved gross point study. No replay of the strategy."""
     side = locate(report)
     info = json.loads((side / "run.json").read_text(encoding="utf-8"))
     summary = json.loads((side / "summary.json").read_text(encoding="utf-8"))
+    anatomy = json.loads((side / "anatomy.json").read_text(encoding="utf-8"))
     trades = pd.read_parquet(side / "trades.parquet")
     curve = pd.read_parquet(side / "curve.parquet").gross_points
     closed = trades.loc[trades.closed.eq(True)]
@@ -297,11 +381,12 @@ def point_view(report: str) -> View:
         trials=1,
         unit="пункты",
         metrics={"IS": {"gross": metrics}},
-        label="POINTS",
-        reason="Расчёт в пунктах до издержек на IS. Он не подтверждает торговое преимущество. "
+        questions=anatomy["questions"],
+        label="RESEARCH",
+        reason="Данные собраны для изучения сделок. Расчёт в пунктах до издержек на IS. "
         f"Проскальзывание {summary['slippage_ticks']} тиков не вычтено.",
     )
-    return View(card, {("IS", "gross"): curve}, trades, [])
+    return View(card, {("IS", "gross"): curve}, trades, [], anatomy)
 
 
 def export_points(report: str) -> Path:
