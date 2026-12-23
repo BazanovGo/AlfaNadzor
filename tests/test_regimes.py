@@ -18,6 +18,7 @@ from fw.data.forts import (
     restore_sessions,
     session_minutes,
     synchronize,
+    without_broken,
 )
 from fw.regimes import labels
 from fw.regimes.stage1 import Settings, prices
@@ -94,6 +95,16 @@ def test_copy_of_last_trading_day_is_dropped() -> None:
     assert len(quarantine(both, [FRI, TUE])) == len(both) - len(copy)
     with pytest.raises(ValueError):
         quarantine(both.assign(volume=range(len(both))), [FRI, TUE])
+
+
+def test_only_contradictory_minutes_are_dropped() -> None:
+    begin = pd.date_range("2024-03-01 10:00", periods=2, freq="min", tz="Europe/Moscow")
+    x = pd.DataFrame(dict(begin=begin, open=[2, 2], high=[3, 3], low=[1, 1], close=[2, 4]))
+    good, bad = (t.tz_localize(None).to_pydatetime() for t in begin)
+    assert len(without_broken(x, ())) == 2
+    assert list(without_broken(x, (bad,)).begin) == [begin[0]]
+    with pytest.raises(ValueError):
+        without_broken(x, (good,))
 
 
 def test_research_profile_never_requests_oos() -> None:

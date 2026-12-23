@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 
@@ -45,6 +45,7 @@ class Profile(Model):
     calendar_asset: str = "Si"
     exclude: tuple[Period, ...] = ()
     confirmed_days: tuple[date, ...] = ()
+    broken_minutes: dict[str, tuple[datetime, ...]] = Field(default_factory=dict)
     timeframes: dict[str, int]
     base_minutes: int = Field(gt=0)
     roll: Roll
@@ -171,6 +172,15 @@ def restore_sessions(days: list[date]) -> pd.DataFrame:
     out["time_till"] = base + pd.to_timedelta(out.b, unit="min")
     out["type"] = "restored_session"
     return out[["tradedate", "type", "time_from", "time_till"]]
+
+
+def without_broken(minutes: pd.DataFrame, listed: tuple[datetime, ...]) -> pd.DataFrame:
+    """Drop listed minutes, and only if their prices contradict each other."""
+    x = minutes[minutes.begin.dt.tz_localize(None).isin(pd.to_datetime(list(listed)))]
+    prices = x[["open", "high", "low", "close"]]
+    if (x.high.ge(prices.max(axis=1)) & x.low.le(prices.min(axis=1))).any():
+        raise ValueError("В профиле перечислена исправная минута")
+    return minutes.drop(x.index)
 
 
 def quarantine(minutes: pd.DataFrame, days: list[date]) -> pd.DataFrame:

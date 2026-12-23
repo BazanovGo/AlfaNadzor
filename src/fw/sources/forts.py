@@ -25,6 +25,7 @@ from fw.data.forts import (
     restore_sessions,
     roll_plan,
     synchronize,
+    without_broken,
 )
 
 from .moex import authorization, context, pages, request
@@ -342,12 +343,18 @@ def prepare_asset(
             raise ValueError(f"Дубли минут {secid}")
         # The evening after the last IS day already belongs to the holdout.
         edge = sessions.time_till.max().tz_localize(p.tz)
+        minutes = without_broken(minutes, p.broken_minutes.get(secid, ()))
         minutes = quarantine(minutes[minutes.begin < edge], inside)
         assigned = assign_sessions(minutes, sessions, p.tz)
         assigned = assigned[assigned.tradedate.isin(selected.index)]
         chunks.append(assigned.assign(ticker=asset, secid=secid))
     base = aggregate(synchronize(pd.concat(chunks, ignore_index=True), plan), p.base_minutes)
-    traded = daily_all[daily_all.volume > 0].set_index(["tradedate", "secid"]).index
+    # Negotiated deals have volume but no average price and no candles.
+    traded = (
+        daily_all[(daily_all.volume > 0) & (daily_all.waprice > 0)]
+        .set_index(["tradedate", "secid"])
+        .index
+    )
     expected = {d for d, s in plan.items() if (d, s) in traded}
     result = []
     for label, minutes_count in p.timeframes.items():
