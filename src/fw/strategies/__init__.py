@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from fw.core import strategies
-from fw.features import vbt_ma
+from fw.features import psar, vbt_ma
 
 Views = dict[str, pd.DataFrame]
 Targets = dict[str, pd.Series]
@@ -103,6 +103,13 @@ def momentum(data: Views, params: dict[str, Any]) -> Targets:
     система узнаёт об этом с опозданием и теряет.
     """
     return _trailing(data, params, "momentum")
+
+
+@strategies.register("psar")
+def parabolic(data: Views, params: dict[str, Any]) -> Targets:
+    """Always in the market on the side of the closed-bar SAR phase."""
+    start, step, maximum = (float(params[k]) for k in ("start", "step", "maximum"))
+    return {k: psar(f.high, f.low, start, step, maximum).side for k, f in data.items()}
 
 
 def checked(fn: Callable[..., Any], data: Views, params: dict[str, Any]) -> Targets:
