@@ -62,6 +62,7 @@ class Series:
     segment: Array
     day: Array  # days since the epoch of the bar's trading date
     hour: Array  # clock hour of the bar's end, 0 on daily bars
+    stamp: Array  # last minute of the bar since the epoch
 
 
 def load(row: dict[str, Any]) -> Series:
@@ -80,6 +81,7 @@ def load(row: dict[str, Any]) -> Series:
         segment,
         day.astype(np.int64),
         np.zeros(len(x), dtype=int) if q.tf == "1440min" else x.index.hour.to_numpy(),
+        x.index.as_unit("ns").asi8 // 60_000_000_000,
     )
 
 
@@ -98,7 +100,11 @@ def shuffled(s: Series, block: int, rng: np.random.Generator) -> Series:
     level = np.r_[0.0, close[:-1]]
     o, h, lo, c = (np.exp(level + shape[:, i]) for i in range(4))
     return Series(
-        indicators.Bars(o, h, lo, c, b.volume[order], b.day), np.zeros(n, dtype=int), s.day, s.hour
+        indicators.Bars(o, h, lo, c, b.volume[order], b.day),
+        np.zeros(n, dtype=int),
+        s.day,
+        s.hour,
+        s.stamp,
     )
 
 
