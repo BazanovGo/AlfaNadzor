@@ -4,10 +4,12 @@
 /data/
 /notebooks/*/*/
 !/notebooks/*/figures/
+!/notebooks/*/trades/
 /notebooks/*/*.json
 /notebooks/*/*.html
 *.parquet
 *.csv
+!/notebooks/*/trades/*.csv
 .venv/
 __pycache__/
 *.egg-info/

@@ -65,13 +65,22 @@ def test_offline_demo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert "CONTROL/README.md" in Path("notebooks/README.md").read_text(encoding="utf8")
     explorer = Path(result["notebook"])
     assert explorer == Path("data/explore/CONTROL") / f"{stem}.ipynb" and explorer.is_file()
-    # The public notebook has results but neither order prices nor bars.
     public = json.loads((folder / f"{stem}.ipynb").read_text(encoding="utf8"))
     outputs = json.dumps([c.get("outputs") for c in public["cells"]])
-    assert "image/png" in outputs and "entry_price" not in outputs
+    assert "image/png" in outputs and "entry_price" in outputs
     from fw.reporting.explore import load_explorer
 
     assert result["stage"] == "research" and result["questions"]
     assert "Вердикт" not in page and (folder / f"figures/{stem}_patterns.png").is_file()
+    # Every trade is listed once, on a page with its chart.
+    import pandas as pd
+
+    ledger = pd.read_parquet(folder / stem / "trades.parquet")
+    listed = (folder / f"trades/{stem}_p01.md").read_text(encoding="utf8")
+    assert (folder / f"trades/{stem}_p01.png").is_file() and f"trades/{stem}_p01.md" in page
+    assert listed.count("| BRJ3 |") == len(ledger)
+    assert f"| {ledger.entry_price.iloc[0]:g} |" in listed
+    assert len(pd.read_csv(folder / f"trades/{stem}.csv")) == len(ledger)
+    assert "## Простыми словами" in page and "Главное за минуту" in page
     detail = load_explorer(f"CONTROL/{stem}").window(0)
     assert not detail["raw"].empty and detail["trade"].secid == "BRJ3"

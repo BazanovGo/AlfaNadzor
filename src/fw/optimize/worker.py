@@ -27,6 +27,13 @@ def grid(study: Study) -> list[dict[str, Any]]:
     ]
 
 
+PERIODS = 4
+
+
+def segments(size: int) -> list[np.ndarray]:
+    return [p for p in np.array_split(np.arange(size), PERIODS) if len(p)]
+
+
 def select(study: Study, train: pd.DataFrame) -> dict[str, Any]:
     if not study.oos_from:
         raise ValueError("Укажите oos_from")
@@ -36,13 +43,25 @@ def select(study: Study, train: pd.DataFrame) -> dict[str, Any]:
     for plugin in study.plugins:
         importlib.import_module(plugin)
     records = []
+    labels: list[str] = []
     for params in grid(study):
         np.random.seed(study.seed)
         random.seed(study.seed)
         runs = simulate(study, train, params)
-        records.append(dict(params=params, **{k: measure(r, study) for k, r in runs.items()}))
+        record: dict[str, Any] = dict(
+            params=params, **{k: measure(r, study) for k, r in runs.items()}
+        )
+        # Stability of the whole search over IS. The choice itself still uses the full IS.
+        equity = runs["net"].equity
+        ends = [float(equity.iloc[p[-1]]) for p in segments(len(equity))]
+        record["periods"] = [b - a for a, b in itertools.pairwise([float(study.cash), *ends])]
+        labels = [
+            f"{equity.index[p[0]]:%d.%m.%y}–{equity.index[p[-1]]:%d.%m.%y}"
+            for p in segments(len(equity))
+        ]
+        records.append(record)
     best = max(range(len(records)), key=lambda i: records[i]["net"]["sharpe"])
-    return dict(records=records, best=best)
+    return dict(records=records, best=best, periods=labels)
 
 
 def guard(event: str, args: tuple[Any, ...]) -> None:

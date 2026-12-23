@@ -31,6 +31,7 @@ from fw.reporting.figures import (
     pattern_chart,
     trade_chart,
 )
+from fw.reporting.journal import FOLDER, write_pages
 from fw.reporting.layout import EXPLORE, ROOT, locate, next_stem, strategy_folder
 from fw.research.anatomy import study_trades
 
@@ -64,20 +65,34 @@ def tables(r: Research) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     trades = pd.concat(
         [
             run.trades.assign(period=p, mode=m)
+            # Numbers of the main cost mode start from zero and run through IS and OOS.
+            for m in ("net", "gross")
             for p, values in r.runs.items()
-            for m, run in values.items()
+            if m in values
+            for run in [values[m]]
         ],
         ignore_index=True,
     )
     return summary, results, trades
 
 
-def rule_text(strategy: str) -> str:
-    """The registered strategy documents its own rule."""
+PLAIN = "Простыми словами:"
+
+
+def rule_text(strategy: str) -> tuple[str, str]:
+    """The registered strategy documents its own rule and explains it without jargon."""
+    rule, _, plain = _document(strategy).partition(PLAIN)
+    plain = " ".join(plain.split())
+    return rule.strip(), plain[:1].upper() + plain[1:]
+
+
+def _document(strategy: str) -> str:
     if strategy == "control":
         return (
             "Контрольная позиция. Один контракт Long удерживается весь период. "
-            "Это проверка расчётов, а не торговая стратегия."
+            "Это проверка расчётов, а не торговая стратегия.\n\n"
+            f"{PLAIN} представьте, что вы купили вещь в начале недели и продали в конце. "
+            "Так проверяют, что программа правильно считает деньги."
         )
     item = strategies.get(strategy)
     # inspect.getdoc would return the inherited text for undocumented classes.
@@ -97,14 +112,16 @@ def commit() -> str:
 
 
 def make_card(config: dict[str, Any], **values: Any) -> dict[str, Any]:
-    """Public summary of a study. Never add quotes or order prices here."""
+    """Public summary of a study."""
     data = config["data"]
+    rule, plain = rule_text(config["strategy"])
     return dict(
         run=digest([config, values["checksum"]]),
         name=config["name"],
         strategy=config["strategy"],
         folder=strategy_folder(config["strategy"]),
-        rule=rule_text(config["strategy"]),
+        rule=rule,
+        plain=plain,
         grid=config.get("grid", {}),
         tickers=list(data["tickers"]),
         tf=data["tf"],
@@ -150,10 +167,13 @@ def view(r: Research, final: bool = False) -> View:
     info = r.info
     study = Study.model_validate(info["config"])
     trades = tables(r)[2]
-    raw = read(study.data, before=study.oos_from)
+    # OOS bars are read only for a study that has already opened OOS.
+    raw = read(study.data) if "OOS" in r.runs else read(study.data, before=study.oos_from)
+    bars = {t: continuous(study.data, raw, t) for t in study.data.tickers}
+    first = min(run.equity.index[0] for run in r.runs["OOS"].values()) if "OOS" in r.runs else None
     anatomy = study_trades(
         trades.loc[(trades.period == "IS") & (trades["mode"] == "net")],
-        {t: continuous(study.data, raw, t) for t in study.data.tickers},
+        {t: b if first is None else b.loc[b.index < first] for t, b in bars.items()},
         seed=study.seed,
         draws=study.permutations,
         unit="RUB",
@@ -173,6 +193,7 @@ def view(r: Research, final: bool = False) -> View:
         unit="RUB",
         metrics=info["metrics"],
         questions=anatomy["questions"],
+        periods=info["selection"].get("periods", []),
         **stage(info, final),
     )
     curves = {
@@ -180,7 +201,7 @@ def view(r: Research, final: bool = False) -> View:
         for period, modes in r.runs.items()
         for mode, run in modes.items()
     }
-    return View(card, curves, trades, records if info["config"]["grid"] else [], anatomy)
+    return View(card, curves, trades, records if info["config"]["grid"] else [], anatomy, bars)
 
 
 def chart(r: Research) -> bytes:
@@ -217,6 +238,7 @@ def publish(v: View, stem: str, sections: list[Any], load: str) -> Path:
     figures.mkdir(parents=True, exist_ok=True)
     images = {stem: dashboard(v), stem + "_trades": trade_chart(v)}
     images[stem + "_patterns"] = pattern_chart(v)
+    v.card["journal"] = write_pages(v, folder, stem)
     md, code = nb.v4.new_markdown_cell, nb.v4.new_code_cell
     now = datetime.now(ZoneInfo("Europe/Moscow")).isoformat(timespec="seconds")
     c = v.card
@@ -230,6 +252,7 @@ def publish(v: View, stem: str, sections: list[Any], load: str) -> Path:
             "[Вопросы](#Next) · "
             f"[Сделки на свечах, локально]({local})"
         ),
+        md(f"## Простыми словами\n\n{c['plain'] or c['rule']}"),
         md(f"## Правило\n\n{c['rule']}\n\nПараметры выбранного варианта" + pretty(c["params"])),
         code(
             "import os\nfrom pathlib import Path\nfrom IPython.display import display, Image\n"
@@ -241,7 +264,8 @@ def publish(v: View, stem: str, sections: list[Any], load: str) -> Path:
         code("Image(data=dashboard(study))"),
         *sections,
         md(
-            "## Trades\n\n**Последовательность сделок.** Номер строки — ID сделки. Цены, свечи и роллы доступны в "
+            "## Trades\n\n**Последовательность сделок.** Номер строки — ID сделки. Все сделки с ценами перечислены ниже. "
+            "Свечи и роллы доступны в "
             f"[локальном ноутбуке]({local}) после генерации отчёта. "
             "Введите там тот же ID, чтобы открыть сделку на графике."
         ),
@@ -253,13 +277,19 @@ def publish(v: View, stem: str, sections: list[Any], load: str) -> Path:
         ),
         md("### Самые прибыльные и самые убыточные сделки"),
         code(
-            "columns = ['period', 'secid', 'side', 'entry', 'exit', 'closed', 'bars', 'mae', 'mfe', 'cost', 'pnl']\n"
+            "columns = ['period', 'secid', 'side', 'entry', 'entry_price', 'exit', 'exit_price', 'closed', 'bars', 'mae', 'mfe', 'cost', 'pnl']\n"
             "ranked = trades[columns].sort_values('pnl', ascending=False)\n"
             "display(ranked.loc[ranked.pnl > 0].head(10))\n"
             "display(ranked.loc[ranked.pnl < 0].tail(10).iloc[::-1])"
         ),
-        md("### Начало последовательности"),
-        code("trades[columns].head(12)"),
+        md(
+            "### Все сделки списком и на графике\n\n"
+            + "\n".join(
+                f"- [{p['period']} · {p['ticker']} · № {p['first_id']}–{p['last_id']}]"
+                f"({FOLDER}/{quote(p['file'])}), {p['start']} — {p['end']}"
+                for p in c["journal"]["pages"]
+            )
+        ),
         md(
             "## Patterns\n\n**Закономерности прибыльных и убыточных сделок.** Только IS. Условия "
             "известны до входа, поэтому пригодны для фильтра. Столбец «P&L остальных» — арифметика "
@@ -368,6 +398,11 @@ def point_view(report: str) -> View:
     anatomy = json.loads((side / "anatomy.json").read_text(encoding="utf-8"))
     trades = pd.read_parquet(side / "trades.parquet")
     curve = pd.read_parquet(side / "curve.parquet").gross_points
+    from fw.agent import PointStudy
+
+    q = PointStudy.model_validate(info["config"])
+    ticker = q.data.tickers[0]
+    bars = {ticker: continuous(q.data, read(q.data, before=q.oos_from), ticker)}
     closed = trades.loc[trades.closed.eq(True)]
     loss = -closed.pnl[closed.pnl < 0].sum()
     metrics = dict(
@@ -392,7 +427,7 @@ def point_view(report: str) -> View:
         reason="Данные собраны для изучения сделок. Расчёт в пунктах до издержек на IS. "
         f"Проскальзывание {summary['slippage_ticks']} тиков не вычтено.",
     )
-    return View(card, {("IS", "gross"): curve}, trades, [], anatomy)
+    return View(card, {("IS", "gross"): curve}, trades, [], anatomy, bars)
 
 
 def export_points(report: str) -> Path:

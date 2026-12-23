@@ -1,4 +1,4 @@
-"""Static dashboards. P&L only, no quotes, so the images can be published."""
+"""Static dashboards for the public page."""
 
 from __future__ import annotations
 
@@ -64,6 +64,7 @@ class View:
     trades: pd.DataFrame
     records: list[dict[str, Any]]
     anatomy: dict[str, Any]
+    bars: dict[str, pd.DataFrame]
 
     @property
     def mode(self) -> str:
@@ -206,12 +207,143 @@ def _key(params: dict[str, Any], names: list[str]) -> tuple[Any, ...]:
     return tuple(params[k] for k in names)
 
 
+def _axes(v: View) -> tuple[list[str], list[str]]:
+    """Two map axes and the other searched parameters."""
+    axes = [k for k, values in v.card["grid"].items() if len(values) > 1] or list(v.card["grid"])
+    return axes[:2], axes[2:]
+
+
+def _matrix(v: View, value: Any) -> np.ndarray:
+    """Slice of the search through the selected variant."""
+    axes, fixed = _axes(v)
+    best = v.card["params"]
+    table = {
+        _key(r["params"], axes): value(r)
+        for r in v.records
+        if _key(r["params"], fixed) == _key(best, fixed)
+    }
+    cols, rows = (v.card["grid"][k] for k in axes)
+    return np.array([[table.get((c, r), np.nan) for c in cols] for r in rows], float)
+
+
+def neighbours(v: View, record: dict[str, Any]) -> float | None:
+    """Median Sharpe one grid step away. A lone peak has weak neighbours."""
+    grid = v.card["grid"]
+    names = list(grid)
+    table = {_key(r["params"], names): r["net"]["sharpe"] for r in v.records}
+    here = _key(record["params"], names)
+    found = []
+    for i, name in enumerate(names):
+        at = list(grid[name]).index(here[i])
+        for j in (at - 1, at + 1):
+            if 0 <= j < len(grid[name]):
+                near = table.get((*here[:i], grid[name][j], *here[i + 1 :]))
+                found += [near] if near is not None else []
+    return float(np.median(found)) if found else None
+
+
+def _landscape(fig: Any, v: View, y: float) -> None:
+    """Relief of the search, the other parameters, and the same map by IS periods."""
+    from matplotlib.colors import LinearSegmentedColormap, TwoSlopeNorm
+
+    axes, fixed = _axes(v)
+    cols, rows = (list(v.card["grid"][k]) for k in axes)
+    best, unit = v.card["params"], v.card["unit"]
+    i, j = rows.index(best[axes[1]]), cols.index(best[axes[0]])
+    cmap = LinearSegmentedColormap.from_list("pnl", DIVERGING)
+    width, height = fig.get_size_inches()
+
+    def ticks(axis: Any, values: list[Any], most: int) -> None:
+        step = -(-len(values) // most)
+        axis.set_ticks(range(0, len(values), step), [str(t) for t in values[::step]])
+
+    _card(
+        fig, 0.3, y, 9.7, 5.6, "Ландшафт прибыльности на IS", f"высота — P&L после издержек, {unit}"
+    )
+    z = _matrix(v, lambda r: r["net"]["net_profit"])
+    limit = max(float(np.nanmax(np.abs(z))), 1e-12)
+    ax: Any = fig.add_axes(
+        (0.9 / width, (y + 0.1) / height, 8.4 / width, 4.7 / height), projection="3d", label="3d"
+    )
+    ax.patch.set_visible(False)
+    gx, gy = np.meshgrid(range(len(cols)), range(len(rows)))
+    ax.plot_surface(
+        gx, gy, z, cmap=cmap, norm=TwoSlopeNorm(0, -limit, limit), rcount=120, ccount=120, lw=0
+    )
+    ax.scatter([j], [i], [z[i, j]], s=70, c="white", edgecolor=SURFACE, depthshade=False, zorder=9)
+    ax.text(j, i, z[i, j] + limit * 0.12, "выбран", ha="center", zorder=10)
+    for axis in (ax.xaxis, ax.yaxis, ax.zaxis):
+        axis.set_pane_color((0, 0, 0, 0))
+        axis._axinfo["grid"].update(color=GRID, linewidth=0.6)
+    ticks(ax.xaxis, cols, 6)
+    ticks(ax.yaxis, rows, 6)
+    ax.set(xlabel=axes[0], ylabel=axes[1])
+    ax.set_box_aspect((1.5, 1.5, 0.8), zoom=1.15)
+
+    if fixed:
+        _card(fig, 10.2, y, 9.5, 5.6, "Остальные параметры", "медианный P&L всех вариантов")
+        bars = [
+            (
+                f"{k}\n{value}",
+                [r["net"]["net_profit"] for r in v.records if r["params"][k] == value],
+            )
+            for k in fixed
+            for value in v.card["grid"][k]
+        ][:16]
+        side = _plot(fig, 11.3, y + 1.0, 8.1, 3.5, "others")
+        _bars(side, range(len(bars)), pd.Series([float(np.median(b)) for _, b in bars]), 0.7)
+        side.set_xticks(range(len(bars)), [name for name, _ in bars], fontsize=9)
+        side.set_ylabel(unit)
+    else:
+        profit = np.array([r["net"]["net_profit"] for r in v.records])
+        share = f"прибыльны {(profit > 0).mean():.0%} из {len(profit)}, медиана {num(float(np.median(profit)))} {unit}"
+        _card(fig, 10.2, y, 9.5, 5.6, "Все варианты перебора", share)
+        side = _plot(fig, 11.1, y + 0.95, 8.3, 3.6, "variants")
+        side.hist(profit, bins=min(50, max(6, len(profit) // 4)), color=BLUE, edgecolor=CARD)
+        side.axvline(z[i, j], color="white", linewidth=2, label="выбранный вариант")
+        side.axvline(0, color=MUTED, linewidth=1, linestyle="--", label="ноль")
+        side.set(xlabel=f"P&L после издержек, {unit}", ylabel="число вариантов")
+        side.legend(loc="lower right", bbox_to_anchor=(1, 1), ncol=2, labelcolor=INK2)
+
+    labels = v.card.get("periods") or []
+    if not labels:
+        return
+    y -= 4.3
+    _card(
+        fig,
+        0.3,
+        y,
+        19.4,
+        4.1,
+        "Устойчивость по времени: та же карта по частям IS",
+        f"P&L после издержек, {unit}. Синий — прибыль, красный — убыток, кружок — выбранный вариант",
+    )
+    maps = [_matrix(v, lambda r, n=n: r["periods"][n]) for n in range(len(labels))]
+    limit = max(max(float(np.nanmax(np.abs(m))) for m in maps), 1e-12)
+    norm = TwoSlopeNorm(0, -limit, limit)
+    each = 17.6 / len(labels)
+    for n, (label, m) in enumerate(zip(labels, maps, strict=True)):
+        ax = _plot(fig, 1.2 + n * each, y + 0.7, each - 0.5, 2.1, f"period{n}")
+        ax.grid(False)
+        shown = ax.imshow(m, cmap=cmap, norm=norm, aspect="auto", origin="lower")
+        ax.plot(
+            [j], [i], "o", markersize=11, markerfacecolor="none", markeredgecolor="white", mew=2
+        )
+        ax.set_title(f"{label}: {num(float(m[i, j]))}", fontsize=10.5)
+        ax.set_xlabel(axes[0])
+        ticks(ax.xaxis, cols, 6)
+        ticks(ax.yaxis, rows if n == 0 else [], 6) if n == 0 else ax.set_yticks([])
+        if n == 0:
+            ax.set_ylabel(axes[1])
+    bar = fig.add_axes((18.75 / width, (y + 0.7) / height, 0.15 / width, 2.1 / height))
+    fig.colorbar(shown, cax=bar).outline.set_visible(False)
+
+
 def _heat(fig: Any, v: View, x: float, y: float, w: float, h: float) -> None:
     from matplotlib.colors import LinearSegmentedColormap, TwoSlopeNorm, to_rgb
     from matplotlib.patches import Rectangle
 
-    axes = [k for k, values in v.card["grid"].items() if len(values) > 1] or list(v.card["grid"])
-    axes, fixed = axes[:2], axes[2:]
+    axes, fixed = _axes(v)
     best = v.card["params"]
     note = "Sharpe на бар после издержек. Белая рамка — выбранный вариант"
     if fixed:
@@ -238,7 +370,7 @@ def _heat(fig: Any, v: View, x: float, y: float, w: float, h: float) -> None:
         rows: list[Any] = []
     else:
         rows = list(v.card["grid"][axes[1]])
-        matrix = np.array([[table.get((c, r), np.nan) for c in cols] for r in rows], float)
+        matrix = _matrix(v, lambda r: r["net"]["sharpe"])
         ax.grid(False)
         ax.imshow(np.ma.masked_invalid(matrix), cmap=cmap, norm=norm, aspect="auto", origin="lower")
         if matrix.size <= 100:
@@ -268,7 +400,8 @@ def dashboard(v: View) -> bytes:
 
     c = v.card
     grid = bool(c["grid"])
-    height = 14.8 if grid else 9.8
+    relief = grid and len(_axes(v)[0]) == 2 and min(map(len, map(c["grid"].get, _axes(v)[0]))) > 2
+    height = (14.8 if grid else 9.8) + relief * (5.8 + 4.3 * bool(c.get("periods")))
     with rc_context(RC):
         fig = Figure(figsize=(20, height))
         fig.text(
@@ -322,26 +455,31 @@ def dashboard(v: View) -> bytes:
                 9.5,
                 4.8,
                 "Лучшие варианты на IS",
-                "★ выбран. На OOS проверяется только он, поэтому у остальных OOS нет",
+                "★ выбран. На OOS проверяется только он. «Соседи» — медиана Sharpe на шаг рядом",
             )
             ranked = sorted(v.records, key=lambda r: -r["net"]["sharpe"])[:8]
             _table(
                 ax,
-                ["Вариант", "Sharpe", "P&L", "Просадка", "Сделок"],
+                ["Вариант", "Sharpe", "Соседи", "P&L", "Просадка", "Сделок"],
                 [
                     [
                         ("★ " if r["params"] == c["params"] else "")
                         + _short(", ".join(f"{k}={r['params'][k]}" for k in c["grid"]), 34),
                         num(r["net"]["sharpe"], 4),
+                        num(neighbours(v, r), 4),
                         num(r["net"]["net_profit"]),
                         num(r["net"]["max_drawdown"]),
                         num(r["net"]["trades"]),
                     ]
                     for r in ranked
                 ],
-                [0.4, 5.1, 6.6, 8.0, 9.0],
+                [0.4, 4.5, 5.6, 6.8, 8.1, 9.0],
                 3.55,
             )
+        if relief:
+            y -= 5.8
+            _landscape(fig, v, y)
+            y -= 4.3 * bool(c.get("periods"))
         y -= 4.4
         _card(
             fig,
