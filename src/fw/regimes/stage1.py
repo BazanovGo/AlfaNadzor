@@ -108,7 +108,7 @@ def excess(real: np.ndarray, noise: np.ndarray, block: int, s: Settings) -> list
         count = len(x) // block
         if count < 20:
             return None
-        means = x[: count * block].reshape(count, block).mean(axis=1)
+        means = x[: count * block].reshape(count, block).mean(axis=1, dtype=float)
         draws.append(np.array([rng.choice(means, count).mean() for _ in range(s.bootstrap)]))
     low, high = np.quantile(draws[0] - draws[1], [0.025, 0.975])
     return [float(low), float(high)]
@@ -147,7 +147,7 @@ def study(q: Query, boundary: date, s: Settings) -> dict[str, Any]:
     # Fresh draws: the control must not reuse the draws that set the thresholds.
     control = pooled([draw() for _ in range(s.null_draws)])
     # Second control: the order of volatility is kept, only the direction is random.
-    steady = pooled([null.path(null.signed(r, s.null_block, rng)) for _ in range(s.sign_draws)])
+    steady = [null.path(null.signed(r, s.null_block, rng)) for _ in range(s.sign_draws)]
     real = scores(close, segment, s, cut, penalty)
 
     def expand(source: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
@@ -161,7 +161,13 @@ def study(q: Query, boundary: date, s: Settings) -> dict[str, Any]:
                     out[name] = labels.classify(score, calibrated[name])
         return out
 
-    marks, noise, calm = expand(real), expand(control), expand(steady)
+    marks, noise = expand(real), expand(control)
+    # Full-length draws: only compact class codes are kept, scores of M1 do not fit in memory.
+    parts = []
+    for p in steady:
+        found = expand(scores(p, np.zeros(len(p), dtype=int), s, cut, penalty))
+        parts.append({k: v.astype(np.float16) for k, v in found.items()})
+    calm = {k: np.concatenate([part[k] for part in parts]) for k in parts[0]}
     table = {}
     for key, label in marks.items():
         runs = labels.durations(label)
