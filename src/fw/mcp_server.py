@@ -32,10 +32,7 @@ def config(name: str) -> Path:
 
 def call(action: str, name: str) -> dict[str, Any]:
     path = config(name)
-    if action == "points":
-        from fw.agent import points
-
-        return dict(ok=True, exit_code=0, result=points(path))
+    # Children must not inherit the protocol stdin, on Windows they block on its pending read.
     proc = subprocess.run(
         [sys.executable, "-X", "utf8", "-m", "fw.cli", action, "--config", str(path), "--json"],
         capture_output=True,
@@ -95,6 +92,7 @@ def serve() -> None:
         p = subprocess.run(
             [sys.executable, "-X", "utf8", "-m", "fw.cli", "deep", *args, "--json"],
             capture_output=True,
+            stdin=subprocess.DEVNULL,
             timeout=7200,
         )
         return dict(json.loads(p.stdout))

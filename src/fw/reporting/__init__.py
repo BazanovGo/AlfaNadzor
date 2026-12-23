@@ -86,7 +86,13 @@ def rule_text(strategy: str) -> str:
 
 
 def commit() -> str:
-    rev = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=False)
+    rev = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        capture_output=True,
+        stdin=subprocess.DEVNULL,
+        text=True,
+        check=False,
+    )
     return rev.stdout.strip() if rev.returncode == 0 else "нет коммита"
 
 
