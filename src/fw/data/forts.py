@@ -44,6 +44,7 @@ class Profile(Model):
     is_only: bool = False
     calendar_asset: str = "Si"
     exclude: tuple[Period, ...] = ()
+    confirmed_days: tuple[date, ...] = ()
     timeframes: dict[str, int]
     base_minutes: int = Field(gt=0)
     roll: Roll
@@ -173,7 +174,7 @@ def restore_sessions(days: list[date]) -> pd.DataFrame:
 
 
 def quarantine(minutes: pd.DataFrame, days: list[date]) -> pd.DataFrame:
-    """Drop only exact copies of the previous date that ISS returns for closed days."""
+    """Drop only exact copies of the last trading date that ISS returns for closed days."""
     dates = minutes.begin.dt.date
     closed = ~dates.isin(days)
     if not closed.any():
@@ -182,7 +183,9 @@ def quarantine(minutes: pd.DataFrame, days: list[date]) -> pd.DataFrame:
     x = minutes.set_index("begin")[fields]
     for day in dates[closed].unique():
         suspect = x.loc[(dates == day).to_numpy()]
-        prior = x.reindex(suspect.index - pd.Timedelta(days=1))
+        earlier = [d for d in days if d < day]
+        lag = (day - max(earlier)).days if earlier else 1
+        prior = x.reindex(suspect.index - pd.Timedelta(days=lag))
         if not (prior.to_numpy() == suspect.to_numpy()).all():
             raise ValueError(f"Сделки в неторговый день {day}")
     return minutes.loc[~closed]

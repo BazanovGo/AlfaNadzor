@@ -14,6 +14,7 @@ from fw.data.forts import (
     Profile,
     aggregate,
     assign_sessions,
+    quarantine,
     restore_sessions,
     session_minutes,
     synchronize,
@@ -82,6 +83,17 @@ def test_roll_starts_at_common_minute() -> None:
     assert (x.tradedate == FRI).sum() == (old.tradedate == FRI).sum()
     with pytest.raises(ValueError):
         synchronize(both[both.secid.eq("A")], plan)
+
+
+def test_copy_of_last_trading_day_is_dropped() -> None:
+    """Friday evening repeated by ISS on a closed Monday, as on 2017-05-01."""
+    x = clock().drop(columns=["tradedate", "time_from", "time_till"])
+    evening = x[(x.begin.dt.date == FRI) & (x.begin.dt.hour >= 19)]
+    copy = evening.assign(begin=evening.begin + pd.Timedelta(days=3))
+    both = pd.concat([x[x.begin.dt.date == FRI], copy], ignore_index=True)
+    assert len(quarantine(both, [FRI, TUE])) == len(both) - len(copy)
+    with pytest.raises(ValueError):
+        quarantine(both.assign(volume=range(len(both))), [FRI, TUE])
 
 
 def test_research_profile_never_requests_oos() -> None:

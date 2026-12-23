@@ -144,7 +144,9 @@ class Archive:
         later = {d for d in pd.to_datetime(open_days.tradedate).dt.date if d > stop}
         if not later:
             raise ValueError("Календарь ISS не содержит дней после конца выборки")
-        return sorted(days | later)
+        # Days with trades that ISS lost from the daily history are listed in the profile.
+        lost = {d for d in p.confirmed_days if p.start <= d <= stop}
+        return sorted(days | later | lost)
 
     def description(self, secid: str) -> dict[str, Any]:
         path = self.root / (digest(["description", secid]) + ".json")
@@ -338,7 +340,10 @@ def prepare_asset(
         minutes = minutes.sort_values("begin", ignore_index=True)
         if minutes.begin.duplicated().any():
             raise ValueError(f"Дубли минут {secid}")
-        assigned = assign_sessions(quarantine(minutes, inside), sessions, p.tz)
+        # The evening after the last IS day already belongs to the holdout.
+        edge = sessions.time_till.max().tz_localize(p.tz)
+        minutes = quarantine(minutes[minutes.begin < edge], inside)
+        assigned = assign_sessions(minutes, sessions, p.tz)
         assigned = assigned[assigned.tradedate.isin(selected.index)]
         chunks.append(assigned.assign(ticker=asset, secid=secid))
     base = aggregate(synchronize(pd.concat(chunks, ignore_index=True), plan), p.base_minutes)
@@ -363,7 +368,8 @@ def prepare_asset(
             validate="m:1",
             indicator="daily",
         )
-        if x.pop("daily").ne("both").any():
+        orphan = x.pop("daily").ne("both") & ~x.tradedate.isin(p.confirmed_days)
+        if orphan.any():
             raise ValueError("Нет дневных итогов для части баров")
         q = Query(
             source=p.source,
