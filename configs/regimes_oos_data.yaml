@@ -1,0 +1,30 @@
+# Данные этапа 6. Как configs/regimes.yaml, но с периодом OOS, только H1 и пять рынков портфеля.
+# Загружается в data/oos, чтобы не менять индекс IS.
+source: algopack
+route: {engine: futures, market: forts, board: RFUD}
+tz: Europe/Moscow
+assets: [BR, NG, GOLD, Si, MXI]
+equities: false
+equity_index: MOEXBC
+quarterly_only: true
+start: 2015-01-01
+end: 2026-12-15
+oos_from: 2025-01-01
+is_only: false
+seed: 20261216
+short_history_days: 750
+calendar_asset: Si
+exclude:
+  - {first: 2018-05-02, last: 2018-06-15, reason: нет свечей вечерней сессии}
+confirmed_days: [2020-09-11, 2020-09-14]
+broken_minutes:
+  SiH5_2015: ["2015-02-27 15:00:00"]
+  SiM2: ["2022-04-27 13:27:00"]
+timeframes: {H1: 60}
+base_minutes: 1
+roll: {confirm_days: 2, days_before_last_trade: 3}
+broker_commission: 0
+exchange_commission: 0
+slippage_ticks: 1
+contracts: 1
+currency: RUB
