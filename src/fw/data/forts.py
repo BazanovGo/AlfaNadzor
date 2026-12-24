@@ -134,10 +134,10 @@ def roll_plan(
 
 
 # Late evening opening on single dates of December 2018 (see tools/build_diagnostic.py).
-# Changes of 2026, checked on 24.12.2026 with timestamps and volumes only. Sums of minute volumes
-# never exceed the official daily volume of Si under this rule and do under every other one.
+# Changes of 2025-2026, checked on 24.12.2026 with timestamps and volumes only. Sums of minute volumes
+# never exceed the official daily volume of five markets under this rule and do under every other one.
 SAME_DAY_EVENING = date(2026, 3, 23)  # no clearing breaks, the evening belongs to its own date
-EXTRA_DAYS = date(2026, 7, 18)  # weekends and holidays trade into the next trading day
+EXTRA_DAYS = date(2025, 8, 16)  # weekends trade into the next trading day, Si only since 18.07.2026
 CHECKED_UNTIL = date(2026, 12, 15)
 LATE_EVENING = frozenset(date(2018, 12, d) for d in (6, 13, 14, 19, 20, 21, 27))
 

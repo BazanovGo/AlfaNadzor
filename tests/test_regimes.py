@@ -92,6 +92,8 @@ def test_evening_and_weekend_belong_to_the_official_day() -> None:
     assert found == [new[0], new[0], new[1], new[2], new[3], new[3], new[3]]
     with pytest.raises(ValueError, match="вне"):  # weekends before the change stay closed
         owner(old, "2025-06-07 12:00")
+    weekend = [date(2025, 8, 15), date(2025, 8, 18)]
+    assert owner(weekend, "2025-08-15 20:00", "2025-08-16 12:00") == [weekend[1]] * 2
 
 
 def test_roll_starts_at_common_minute() -> None:
