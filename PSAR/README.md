@@ -195,6 +195,7 @@ jupyter lab PSAR/PSAR_report.ipynb
 | [psar_research.py](psar_research.py) | правило H4 и опубликованные правила |
 | [psar_grid.py](psar_grid.py) | полный перебор и случайные рынки |
 | [psar_extra.py](psar_extra.py) | проверка на удачу, пары, фильтры, выходы, прогноз |
+| [h4_trades.py](h4_trades.py), [h4_plots.py](h4_plots.py) | сделки H4, тесты и оптимальное f по Винсу |
 | [plots.py](plots.py), [psar_charts.py](psar_charts.py) | графики и таблицы |
 | [chains.json](chains.json) | какой контракт с какой даты |
 
