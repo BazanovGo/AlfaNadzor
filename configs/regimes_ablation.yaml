@@ -1,0 +1,28 @@
+# Проверка исключением для этапа 3. Наборы взяты из самых частых выборов отбора на всём IS,
+# поэтому результат описательный: он показывает вклад инструмента, а не доказывает его пользу.
+# Признак: инструмент, выход, производная, период.
+move_next:
+  part: size
+  labels: [next_1_displacement, next_2_displacement, next_3_displacement]
+  features:
+    - [narrow_range, place, level, 70]
+    - [natr, level, slope, 200]
+    - [squeeze, level, level, 4]
+    - [realized, ratio, level, 14]
+    - [cusum, state, age, 4]
+side_now:
+  part: side
+  labels: [now_20_scan]
+  features:
+    - [macd, line, age, 7]
+    - [keltner, place, slope, 30]
+    - [aroon, oscillator, zscore, 7]
+    - [cusum, balance, age, 30]
+    - [own_return, lag1, level, 1]
+move_now:
+  part: size
+  labels: [now_20_scan]
+  features:
+    - [regression_fit, r2, level, 7]
+    - [displacement_atr, size, level, 7]
+    - [zigzag, pullback, slope, 14]

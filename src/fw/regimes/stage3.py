@@ -431,11 +431,22 @@ def identity(cfg: Settings, base: stage2.Settings) -> str:
     return digest([cfg.model_dump(mode="json"), base.model_dump(mode="json"), pool])
 
 
+def merge(items: list[tuple[int, Array, Array]]) -> list[Group]:
+    """Trials with the same test blocks go through the correction together."""
+    same: dict[bytes, list[tuple[int, Array, Array]]] = {}
+    for item in items:
+        same.setdefault(item[2].tobytes(), []).append(item)
+    return [
+        Group(np.array([i for i, _, _ in x]), np.array([g for _, g, _ in x]), x[0][2])
+        for x in same.values()
+    ]
+
+
 def infer(cfg: Settings, base: stage2.Settings, run: str, reference: str) -> pd.DataFrame:
     """Common correction. Only next-window direction needs no comparison with the null run."""
     folder = FOLDER / identity(cfg, base)[:12]
     table: list[dict] = []
-    groups: list[Group] = []
+    plain: list[tuple[int, Array, Array]] = []
     double: list[tuple[int, Array, Array]] = []
     for path in sorted((folder / run).glob("*.npz")):
         real, null = np.load(path), np.load(folder / reference / path.name)
@@ -451,11 +462,11 @@ def infer(cfg: Settings, base: stage2.Settings, run: str, reference: str) -> pd.
             table.append(r)
             if use.sum() < base.least_test_blocks:
                 continue
-            groups.append(Group(np.array([i]), g[use][None], real["block"][use]))
+            plain.append((i, g[use], real["block"][use]))
             if not (r["part"] == "side" and r["label"].startswith("next")):
-                double.append((i, (g - z)[use][None], real["block"][use]))
+                double.append((i, (g - z)[use], real["block"][use]))
     n = len(table)
-    groups += [Group(np.array([i + n]), g, b) for i, g, b in double]
+    groups = merge(plain + [(i + n, g, b) for i, g, b in double])
     z, p, critical = step_down(groups, 2 * n, base.draws, base.alpha, base.seed)
     out = pd.DataFrame(table)
     second = np.zeros(n, dtype=bool)
