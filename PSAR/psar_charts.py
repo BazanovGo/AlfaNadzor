@@ -183,37 +183,6 @@ def example(
     finish(fig, "02_how.png")
 
 
-def equity(s: Study) -> None:
-    fig, ax = plt.subplots(figsize=(13, 4.8), layout="constrained")
-    title(fig, "Накопленный результат на H4 после издержек, восемь инструментов")
-    lines = [
-        (RULE, BLUE, "SAR по тренду,\nстоп 3 ATR"),
-        (SMA, GRAY, "только SMA(200),\nбез SAR"),
-        (FLIP, ORANGE, "классика:\nпереворот по SAR"),
-    ]
-    for cfg, color, label in lines:
-        x = s.net("H4", cfg)
-        x = (x * 10 / (np.sqrt(252) * later(x, False).std())).cumsum()
-        dates = pd.to_datetime(pd.Index(x.index))
-        ax.plot(dates, x, color=color, lw=1.9)
-        ax.annotate(
-            f"{label}\n{ru(x.iloc[-1], 0)}%",
-            (dates[-1], x.iloc[-1]),
-            (8, 0),
-            textcoords="offset points",
-            va="center",
-            fontsize=9,
-            color=INK,
-        )
-    ax.axvspan(pd.Timestamp("2024-01-01"), dates[-1], color="#f1f1f1", zorder=0)
-    ax.text(pd.Timestamp("2024-02-01"), 2, "проверка\n2024–2026", color=SOFT, fontsize=9)
-    ax.axhline(0, color=INK, lw=0.8)
-    ax.set_ylabel("сумма дневных результатов, %")
-    ax.set_xlim(pd.Timestamp("2014-12-01"), pd.Timestamp("2028-03-01"))
-    ax.set_xticks([pd.Timestamp(f"{y}-01-01") for y in range(2015, 2027)], range(2015, 2027))
-    finish(fig, "03_equity.png")
-
-
 NAMES = {
     "atr": "SAR + SMA(100), стоп 6 ATR",
     "dmi18": "SAR + DMI/ADX(18)",
