@@ -6,12 +6,16 @@ import h4_trades as T
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+import talib
 from h4_trades import ALL
 from psar_charts import BLUE, GRAY, HEAT, INK, ORANGE, SOFT, ru, title
+from psar_extra import asset
 from scipy import stats
 
+from fw.features import _psar
+
 EARLY, LATE = "2015–2023", "2024–2026"
-FULL = ["BR", "NG", "GOLD", "Si", "MXI"]
+FULL = T.TEAM
 WHOLE = {
     "сделок",
     "прибылей подряд, максимум",
@@ -20,6 +24,18 @@ WHOLE = {
     "убытков подряд",
 }
 SMALL = {"AHPR", "SD HPR", "среднее геометрическое G", "EGM = √(AHPR² − SD²)"}
+
+
+def keep(name: str) -> None:
+    """Графики для страницы на GitHub. Остальные живут только в ноутбуке."""
+    folder = T.PAGE / "figures"
+    folder.mkdir(parents=True, exist_ok=True)
+    plt.savefig(folder / f"{name}.png", dpi=130, bbox_inches="tight", pad_inches=0.15)
+
+
+def days() -> pd.DataFrame:
+    d: pd.DataFrame = pd.read_pickle(T.OUT / "days.pkl")
+    return d
 
 
 def load() -> pd.DataFrame:
@@ -469,26 +485,6 @@ def fig_portfolio(d: pd.DataFrame) -> None:
     ax.legend(frameon=False)
 
 
-def risk_table(d: pd.DataFrame) -> pd.DataFrame:
-    """Сколько процентов капитала терять на стопе: по оптимальному f и с ограничением просадки."""
-    rows = []
-    for name in FULL:
-        a, b = (pick(d, name, late) for late in (False, True))
-        t = T.vince(a, "r")
-        worst = -a.r.min()
-        best, safe = t["оптимальное f"] / worst, t["f при риске просадки 20% не выше 10%"] / worst
-        row: list[Any] = [name, best * 100, safe * 100]
-        for risk in (best, safe):
-            h = np.maximum(1 + risk * b.r.to_numpy(), 0)
-            row += [h.prod(), T.fall(h) * 100]
-        rows.append(row)
-    cols = ["инструмент", "оптимальный риск на сделку, %", "осторожный риск на сделку, %"]
-    cols += ["капитал в 2024–2026 при оптимальном, раз", "просадка, %"]
-    return pd.DataFrame(
-        rows, columns=[*cols, "капитал при осторожном, раз", "просадка при осторожном, %"]
-    )
-
-
 def streaks(d: pd.DataFrame) -> pd.DataFrame:
     """Самая длинная серия убытков и самая глубокая просадка каждого инструмента."""
     rows = []
@@ -530,3 +526,176 @@ def extremes(d: pd.DataFrame, n: int = 6) -> pd.DataFrame:
     )
     out["% цены"], out["R"] = x.pct, x.r
     return out
+
+
+# --- Теория
+
+
+def fig_how(d: pd.DataFrame, name: str = "Si", number: int = 68) -> None:
+    """Одна обычная сделка: точки SAR, средняя, стоп, вход и выход. Цены контракта."""
+    a = asset("H4", name)
+    t = d[d.asset == name].iloc[number - 1]
+    first, last = a.b.index.get_loc(t.entry), a.b.index.get_loc(t.exit)
+    low, high = first - 30, last + 14
+    factor = (a.b.s_open / a.b.open).iloc[first]
+    dots, _, side = _psar(a.h, a.l, T.RULE[1], T.RULE[1], T.RULE[2])[:3]
+    average = talib.SMA(a.c, 200) / factor
+    x = np.arange(low, high)
+    fig, ax = plt.subplots(figsize=(14, 5), layout="constrained")
+    title(fig, f"Обычная прибыльная сделка: {name} №{number}, {t.r:+.2f} R".replace(".", ","))
+    ax.vlines(x, a.l[x] / factor, a.h[x] / factor, color="#9a9a9a", lw=1)
+    up = a.c[x] >= a.o[x]
+    for use, color in ((up, "#c9d6e2"), (~up, "#6f7d8b")):
+        k = x[use]
+        ax.vlines(k, a.o[k] / factor, a.c[k] / factor, color=color, lw=4.5)
+    ax.plot(x, dots[x] / factor, ".", color=ORANGE, ms=5, label="точки SAR")
+    ax.plot(x, average[x], color=INK, lw=1.4, label="SMA(200): граница тренда")
+    far = a.l if t.side < 0 else a.h
+    nearer = min if t.side < 0 else max
+    extreme = far[first - 1]
+    level = extreme - t.side * 3 * a.atr[first - 1]
+    stop = [level / factor]
+    for k in range(first, last):
+        extreme = nearer(extreme, far[k])
+        level = nearer(level, extreme - t.side * 3 * a.atr[k])
+        stop.append(level / factor)
+    ax.step(np.arange(first, last + 1), stop, where="post", color=BLUE, lw=1.8, label="стоп 3 ATR")
+    ax.plot(first, t.price_in, "v" if t.side < 0 else "^", color=BLUE, ms=13, zorder=5)
+    ax.plot(last, t.price_out, "X", color=BLUE, ms=12, zorder=5)
+    word = "Short" if t.side < 0 else "Long"
+    ax.annotate(
+        f"вход {word}\n{t.price_in:.0f}",
+        (first, t.price_in),
+        (-84, -22),
+        textcoords="offset points",
+    )
+    ax.annotate(
+        f"выход\n{t.price_out:.0f}", (last, t.price_out), (14, -6), textcoords="offset points"
+    )
+    at = x[::10]
+    ax.set_xticks(at, [f"{a.b.index[k]:%d.%m.%y}" for k in at])
+    ax.legend(frameon=False, loc="upper right")
+
+
+def fig_series() -> None:
+    """Три придуманных ряда из 40 сделок с одинаковым числом прибылей и убытков."""
+    swap = np.tile([1, -1], 20)
+    line = np.repeat([1, -1, 1, -1, 1, -1], [8, 6, 5, 9, 7, 5])
+    mixed = np.random.default_rng(4).permutation(swap)
+    fig, axes = plt.subplots(3, 1, figsize=(14, 3.6), layout="constrained")
+    title(fig, "Что ищет серийный тест: три учебных ряда, в каждом 20 прибылей и 20 убытков")
+    for ax, x, text in zip(
+        axes, (swap, mixed, line), ("чередуются", "случайный порядок", "идут сериями"), strict=True
+    ):
+        ax.bar(range(40), x, color=[BLUE if v > 0 else ORANGE for v in x], width=0.8)
+        ax.set_yticks([])
+        ax.set_xticks([])
+        ax.set_title(f"{text}: Z = {ru(T.vince_z(x.astype(float)))}")
+        ax.grid(visible=False)
+
+
+def fig_coin() -> None:
+    """Пример Винса: монета, выигрыш 2, проигрыш 1. Точная формула."""
+    f = np.linspace(0, 0.75, 300)
+    g = (np.sqrt((1 + 2 * f) * (1 - f)) - 1) * 100
+    fig, ax = plt.subplots(figsize=(11, 4.4), layout="constrained")
+    title(fig, "Монета: орёл — плюс 2 ₽ на рубль ставки, решка — минус 1 ₽")
+    ax.axvspan(0, 0.25, color=BLUE, alpha=0.08)
+    ax.axvspan(0.25, 0.5, color="#d9a400", alpha=0.13)
+    ax.axvspan(0.5, 0.75, color=ORANGE, alpha=0.15)
+    ax.plot(f, g, color=INK, lw=2.2)
+    top = (np.sqrt(1.5 * 0.75) - 1) * 100
+    ax.plot(0.25, top, "o", color=BLUE, ms=9)
+    ax.annotate(
+        "оптимальное f = 0,25", (0.25, top), (0, 9), textcoords="offset points", ha="center"
+    )
+    ax.axhline(0, color=INK, lw=0.8)
+    for at, text in (
+        (0.125, "ставка меньше —\nспокойнее"),
+        (0.375, "риск больше,\nа рост меньше"),
+        (0.585, "игра выгодная,\nа капитал тает"),
+    ):
+        ax.text(at, -15, text, ha="center", color=SOFT)
+    ax.set(
+        ylim=(-22, 9.5),
+        xlim=(0, 0.75),
+        xlabel="f — доля капитала в каждой ставке",
+        ylabel="рост за бросок, %",
+    )
+    ax.set_xticks([0, 0.25, 0.5, 0.75], ["0", "0,25", "0,5", "0,75"])
+
+
+# --- Размер позиции
+
+
+def sizing(d: pd.DataFrame, m: pd.DataFrame) -> pd.DataFrame:
+    """Риск на сделку подобран на 2015–2023 под просадку 20%, проверен на 2024–2026."""
+    rows = []
+    for label, names in [(n, [n]) for n in FULL] + [("все пять", FULL)]:
+        early, late = T.split(T.together(m, names))
+        risk = T.allowed(early)
+        x = d[d.asset.isin(names) & (d.year < 2024)]
+        a, b = T.outcome(early, risk), T.outcome(late, risk)
+        lot = (risk * 100 / x.risk_pct).groupby(x.asset).mean()
+        rows.append((label, risk * 100, lot.sum() * 100, a[1], a[2], b[1], b[2], b[0]))
+    cols = ["инструмент", "риск на сделку, %", "позиция, % капитала", f"% в год, {EARLY}"]
+    cols += [
+        f"просадка, {EARLY}, %",
+        f"% в год, {LATE}",
+        f"просадка, {LATE}, %",
+        f"капитал за {LATE}, раз",
+    ]
+    return pd.DataFrame(rows, columns=cols)
+
+
+def levels(m: pd.DataFrame) -> pd.DataFrame:
+    """Разная допустимая просадка для портфеля из пяти инструментов."""
+    early, late = T.split(T.together(m, FULL))
+    rows = []
+    for limit in (0.1, 0.15, 0.2, 0.3):
+        risk = T.allowed(early, limit)
+        a, b = T.outcome(early, risk), T.outcome(late, risk)
+        rows.append((f"{limit:.0%}", risk * 100, a[1], a[2], b[1], b[2]))
+    cols = [
+        "допустимая просадка",
+        "риск на сделку, %",
+        f"% в год, {EARLY}",
+        f"просадка, {EARLY}, %",
+    ]
+    return pd.DataFrame(rows, columns=[*cols, f"% в год, {LATE}", f"просадка, {LATE}, %"])
+
+
+def others(m: pd.DataFrame, risk: float = 0.02) -> pd.DataFrame:
+    rows = [(n, *T.outcome(T.split(m[n])[1], risk)) for n in ("UCNY", "TTF", "COFFEE")]
+    return pd.DataFrame(rows, columns=["инструмент", "капитал, раз", "% в год", "просадка, %"])
+
+
+def fig_sizing(m: pd.DataFrame) -> None:
+    s = T.together(m, FULL)
+    risk = T.allowed(T.split(s)[0])
+    fig, axes = plt.subplots(
+        2, 1, figsize=(14, 6.2), height_ratios=[2, 1], sharex=True, layout="constrained"
+    )
+    title(fig, f"Пять инструментов вместе, риск {ru(risk * 100, 1)}% капитала на сделку")
+    for k, color, label in ((1, BLUE, "риск под просадку 20%"), (0.5, GRAY, "вдвое меньше")):
+        w = (1 + risk * k * s).cumprod()
+        axes[0].plot(w.index, w, color=color, lw=1.9, label=label)
+        axes[1].plot(w.index, (w / w.cummax().clip(lower=1) - 1) * 100, color=color, lw=1.2)
+    axes[0].set_yscale("log")
+    axes[0].set_yticks([1, 2, 5, 10, 20], ["1", "2", "5", "10", "20"])
+    axes[0].yaxis.set_minor_formatter(lambda *_: "")
+    axes[0].set_ylabel("капитал, раз")
+    axes[0].legend(frameon=False)
+    axes[1].axhline(-20, color=ORANGE, lw=1.2, ls="--")
+    axes[1].set_ylabel("просадка, %")
+    for ax in axes:
+        ax.axvspan(pd.Timestamp("2024-01-01"), s.index[-1], color="#f1f1f1", zorder=0)
+
+
+def by_year(m: pd.DataFrame) -> Any:
+    """Результат года в процентах капитала при риске портфеля."""
+    risk = T.allowed(T.split(T.together(m, FULL))[0])
+    t = pd.DataFrame({n: m[n] for n in FULL} | {"все пять": T.together(m, FULL)})
+    out = t.groupby(t.index.year).apply(lambda q: ((1 + risk * q).prod(min_count=1) - 1) * 100)
+    out.index.name = None
+    return out.T.style.format(lambda v: "—" if np.isnan(v) else ru(v, 1))

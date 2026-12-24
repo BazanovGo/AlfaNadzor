@@ -1,7 +1,7 @@
 """Журнал сделок правила «SAR по тренду» на H4 и характеристики системы по Ральфу Винсу.
 
-python PSAR/h4_trades.py — после psar_grid.py bars. Журнал пишет в data/psar_h4.
-Для таблицы Excel нужен пакет openpyxl.
+python PSAR/h4_trades.py — после psar_grid.py bars. Расчёт пишет в data/psar_h4,
+журналы сделок — в notebooks/PSAR_H4/trades.
 """
 
 from typing import Any
@@ -17,6 +17,9 @@ from fw.features import _psar
 from fw.research.patterns import corr, vince_z
 
 OUT = HERE.parent / "data/psar_h4"
+PAGE = HERE.parent / "notebooks/PSAR_H4"
+TEAM = ["BR", "NG", "GOLD", "Si", "MXI"]
+WORST = 0.2
 PARTS = {"2015–2023": (2015, 2023), "2024–2026": (2024, 2026), "вся история": (2015, 2026)}
 RNG = 17
 
@@ -502,31 +505,130 @@ def tests(d: pd.DataFrame, period: str) -> pd.DataFrame:
     return pd.DataFrame({n: dependence(x) for n, x in lots.items() if len(x) >= 30})
 
 
-def workbook(d: pd.DataFrame) -> None:
-    """Все сделки по инструментам и характеристики за три периода."""
-    with pd.ExcelWriter(OUT / "PSAR_H4_сделки.xlsx", engine="openpyxl") as book:
-        for period in PARTS:
-            summary(d, period).round(4).to_excel(book, sheet_name=f"Винс {period}")
-        for period in PARTS:
-            tests(d, period).round(4).to_excel(book, sheet_name=f"Тесты {period}")
-        for name in ALL:
-            x = d[d.asset == name][list(NAMES)].rename(columns=NAMES)
-            x["вход"], x["выход"] = (x[c].dt.tz_localize(None) for c in ("вход", "выход"))
-            x["сторона"] = x["сторона"].map({1: "Long", -1: "Short"})
-            x.insert(0, "№", range(1, len(x) + 1))
-            x.round(4).to_excel(book, sheet_name=name, index=False)
-        for sheet in book.sheets.values():
-            sheet.freeze_panes = "B2"
-            for column in sheet.columns:
-                width = max(len(str(c.value or "")) for c in column[:60])
-                sheet.column_dimensions[column[0].column_letter].width = min(width + 2, 44)
+# --- Размер позиции под допустимую просадку
+
+
+def daily(d: pd.DataFrame) -> pd.DataFrame:
+    """Результат каждого дня в R, вместе с открытыми сделками. Сумма равна сумме сделок."""
+    out = {}
+    for name in ALL:
+        a, x = asset("H4", name), d[d.asset == name]
+        gross = a.run(a.signal(RULE))[0]
+        index = a.b.index
+        r = np.zeros(len(index))
+        begin, end = index.get_indexer(x.entry), index.get_indexer(x.exit)
+        for i, j, t in zip(begin, end, x.itertuples(), strict=True):
+            v = gross[i:j].copy()
+            v[0] -= 1
+            v[-1] -= t.cost - 1
+            r[i:j] += v / (t.risk_pct / 100 * t.price_in / STEP[name])
+        s = pd.Series(r, index.tz_localize(None).normalize()).groupby(level=0).sum()
+        if abs(s.sum() - x.r.sum()) > 1e-6:
+            raise ValueError(name)
+        out[name] = s
+    return pd.DataFrame(out)
+
+
+def together(days: pd.DataFrame, names: list[str]) -> pd.Series:
+    """Все инструменты с одинаковым риском на сделку."""
+    total: pd.Series = days[names].dropna(how="all").fillna(0).sum(axis=1)
+    return total
+
+
+def worlds(s: pd.Series, draws: int = 4000, years: int = 3, block: int = 20) -> np.ndarray:
+    """Случайные трёхлетия из кусков истории по 20 дней."""
+    v = s.to_numpy()
+    size = 252 * years
+    start = np.random.default_rng(RNG).integers(0, len(v), (draws, size // block + 1))
+    at = (start[:, :, None] + np.arange(block)) % len(v)
+    out: np.ndarray = v[at.reshape(draws, -1)[:, :size]]
+    return out
+
+
+def allowed(s: pd.Series, limit: float = WORST, chance: float = 0.1) -> float:
+    """Наибольший риск на сделку, при котором просадка глубже limit бывает не чаще chance."""
+    many = worlds(s)
+    low, high = 0.0, 0.3
+    for _ in range(14):
+        risk = (low + high) / 2
+        if (fall(np.maximum(1 + risk * many, 0)) > limit).mean() > chance:
+            high = risk
+        else:
+            low = risk
+    return low
+
+
+def outcome(s: pd.Series, risk: float) -> tuple[float, float, float]:
+    """Во сколько раз вырос капитал, процент в год и худшая просадка."""
+    h = 1 + risk * s.to_numpy()
+    span = (s.index[-1] - s.index[0]).days / 365.25
+    grown = float(h.prod())
+    return grown, (grown ** (1 / span) - 1) * 100, float(fall(h)) * 100
+
+
+def split(s: pd.Series) -> tuple[pd.Series, pd.Series]:
+    s = s.dropna()
+    return s[s.index.year < 2024], s[s.index.year >= 2024]
+
+
+def journals(d: pd.DataFrame) -> None:
+    """CSV и страница со всеми сделками каждого инструмента."""
+    folder = PAGE / "trades"
+    folder.mkdir(parents=True, exist_ok=True)
+    comma = lambda v, k: f"{v:.{k}f}".replace(".", ",").replace("-", "−")  # noqa: E731
+    lines = [
+        "# Все сделки «SAR по тренду» на H4",
+        "",
+        "| Инструмент | Сделок | Первая | Последняя | Файлы |",
+    ]
+    lines.append("|---|---|---|---|---|")
+    for name in ALL:
+        x = d[d.asset == name].reset_index(drop=True)
+        t = x[list(NAMES)].rename(columns=NAMES)
+        t["вход"], t["выход"] = (t[c].dt.strftime("%Y-%m-%d %H:%M") for c in ("вход", "выход"))
+        t["сторона"] = t["сторона"].map({1: "Long", -1: "Short"})
+        t.insert(0, "№", range(1, len(t) + 1))
+        for c in ("цена входа", "цена выхода"):
+            t[c] = t[c].map("{:.10g}".format)
+        t.round(4).to_csv(folder / f"{name}.csv", index=False, encoding="utf-8")
+        page = [f"# {name}: все сделки «SAR по тренду» на H4", ""]
+        page.append("[← К исследованию](../README.md) · [CSV со всеми столбцами](" + f"{name}.csv)")
+        page += [
+            "",
+            "Время московское. Цены — фактические цены контракта. R — результат, делённый на",
+        ]
+        page[-1] += (
+            " 3 ATR(14) при входе. Издержки учтены: один шаг цены на сторону. Стрелка в столбце контракта — позицию перенесли в следующий контракт; разница цен между контрактами в результат не входит."
+        )
+        page += [
+            "",
+            "| № | Сторона | Контракт | Вход | Цена | Выход | Цена | Баров | % цены | R | Выход по |",
+        ]
+        page.append("|--:|---|---|---|--:|---|--:|--:|--:|--:|---|")
+        for v in t.to_dict("records"):
+            contract = v["контракт входа"].split("_")[0]
+            if v["контракт выхода"] != v["контракт входа"]:
+                contract += " → " + v["контракт выхода"].split("_")[0]
+            page.append(
+                f"| {v['№']} | {v['сторона']} | {contract} | {v['вход']} | {v['цена входа']} "
+                f"| {v['выход']} | {v['цена выхода']} | {v['баров H4']} "
+                f"| {comma(v['результат, % цены'], 2)} | {comma(v['результат, R'], 2)} | {v['причина выхода']} |"
+            )
+        (folder / f"{name}.md").write_text("\n".join(page) + "\n", encoding="utf-8")
+        lines.append(
+            f"| {name} | {len(t)} | {t['вход'].iloc[0][:10]} | {t['вход'].iloc[-1][:10]} "
+            f"| [таблица]({name}.md) · [CSV]({name}.csv) |"
+        )
+    lines += ["", "[← К исследованию](../README.md)"]
+    (folder / "README.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     made = pd.concat([journal(name) for name in ALL], ignore_index=True)
     pd.to_pickle(made, OUT / "trades.pkl")
-    workbook(made)
+    pd.to_pickle(daily(made), OUT / "days.pkl")
+    journals(made)
     print(made.groupby("asset", sort=False).size().to_string())
 
 
