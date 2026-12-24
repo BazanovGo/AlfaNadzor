@@ -6,6 +6,7 @@ import h4_trades as T
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+import sma_grid as M
 import talib
 from h4_trades import ALL
 from psar_charts import BLUE, GRAY, HEAT, INK, ORANGE, SOFT, ru, title
@@ -849,3 +850,44 @@ def far(d: pd.DataFrame) -> pd.DataFrame:
             "ожидание, R": g.r.mean().to_numpy(),
         }
     )
+
+
+# --- Перебор периода SMA, стопа и тейка
+
+
+def fig_grid(r: dict[str, Any]) -> None:
+    """Карты Шарпа 2015–2023 и сравнение лучшего варианта со случайным рынком."""
+    score = M.sharpe(r["daily"].to_numpy())
+    near = M.plateau(score)
+    cube, best = score.reshape(M.SHAPE), M.GRID[near.argmax()]
+    i, j, k = (list(v).index(b) for v, b in zip((M.PERIODS, M.STOPS, M.GOALS), best, strict=True))
+    levels = [
+        ["нет" if v == 0 else f"{v:g}".replace(".", ",") for v in w] for w in (M.STOPS, M.GOALS)
+    ]
+    fig, axes = plt.subplots(
+        1, 3, figsize=(16, 5.4), width_ratios=[1.15, 1.05, 1], layout="constrained"
+    )
+    title(fig, "SMA на H4: Шарп пяти инструментов, 2015–2023, 1 080 вариантов")
+    maps = ((cube[:, j], levels[1], k, "Тейк-профит, ATR (без стопа)"),)
+    maps += ((cube[:, :, k], levels[0], j, "Стоп, ATR (тейк-профит 15 ATR)"),)
+    for ax, (z, names, at, label) in zip(axes, maps, strict=False):
+        ax.imshow(z, cmap="RdBu", vmin=-1.8, vmax=1.8, aspect="auto")
+        for (p, q), v in np.ndenumerate(z):
+            color = "white" if abs(v) > 1.1 else INK
+            ax.text(q, p, ru(v, 2), ha="center", va="center", fontsize=8.5, color=color)
+        ax.add_patch(plt.Rectangle((at - 0.5, i - 0.5), 1, 1, fill=False, ec=ORANGE, lw=2.5))
+        ax.set_xticks(range(len(names)), names)
+        ax.set_yticks(range(len(M.PERIODS)), M.PERIODS)
+        ax.set_xlabel(label)
+        ax.set_ylabel("период SMA")
+        ax.grid(visible=False)
+    ax = axes[2]
+    ax.hist(r["luck"][:, 1], 25, color=GRAY)
+    marks = ((near.max(), ORANGE, "лучшая область"), (near[M.BASE], BLUE, "SMA(200) без уровней"))
+    for v, color, label in marks:
+        ax.axvline(v, color=color, lw=2.2, label=f"{label}: {ru(v, 2)}")
+    ax.set_title("Лучшая область на 200 случайных рынках")
+    ax.set_xlabel("средний Шарп настройки и её соседей")
+    ax.set_ylabel("рынков")
+    ax.margins(y=0.25)
+    ax.legend(frameon=False, loc="upper left", fontsize=9)
