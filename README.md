@@ -72,7 +72,7 @@ YouTube — https://www.youtube.com/@immortalventure
 | Знает, насколько далеко пойдёт цена, но не куда | Показывает силу тренда, а не близкий разворот | Помогает войти по тренду, если свеча крупная |
 | [![ATR: размер и сторона движения](ATR/charts/hero.png)](ATR/README.md) | [![RSI: классика и обратное правило](RSI/charts/01_hero.png)](RSI/README.md) | [![PSAR: классика и вход по тренду](PSAR/charts/01_hero.png)](PSAR/README.md) |
 | Нужен для стопа и размера позиции | Покупка ниже 30 и продажа выше 70 убыточны до издержек | Простая средняя без SAR почти не хуже |
-| 📓 [Полный отчёт ATR](ATR/ATR_report.ipynb) | 📓 [Полный отчёт RSI](RSI/RSI_report.ipynb) | 📓 [Полный отчёт PSAR](PSAR/PSAR_report.ipynb) · [сколько ставить на сделку](notebooks/PSAR_H4/README.md) |
+| 📓 [Полный отчёт ATR](ATR/ATR_report.ipynb) | 📓 [Полный отчёт RSI](RSI/RSI_report.ipynb) | 📓 [Полный отчёт PSAR](PSAR/PSAR_report.ipynb) · [разбор стратегии H4](PSAR/PSAR_H4_report.ipynb) |
 
 ## [Публикации и разбор сделок в Jupyter](notebooks/README.md)
 
