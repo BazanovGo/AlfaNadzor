@@ -10,6 +10,7 @@ import talib
 from h4_trades import ALL
 from psar_charts import BLUE, GRAY, HEAT, INK, ORANGE, SOFT, ru, title
 from psar_extra import asset
+from psar_research import HERE
 from scipy import stats
 
 from fw.features import _psar
@@ -28,7 +29,7 @@ SMALL = {"AHPR", "SD HPR", "среднее геометрическое G", "EGM
 
 def keep(name: str) -> None:
     """Графики для страницы на GitHub. Остальные живут только в ноутбуке."""
-    folder = T.PAGE / "figures"
+    folder = HERE / "charts/h4"
     folder.mkdir(parents=True, exist_ok=True)
     plt.savefig(folder / f"{name}.png", dpi=130, bbox_inches="tight", pad_inches=0.15)
 

@@ -592,7 +592,10 @@ def journals(d: pd.DataFrame) -> None:
             t[c] = t[c].map("{:.10g}".format)
         t.round(4).to_csv(folder / f"{name}.csv", index=False, encoding="utf-8")
         page = [f"# {name}: все сделки «SAR по тренду» на H4", ""]
-        page.append("[← К исследованию](../README.md) · [CSV со всеми столбцами](" + f"{name}.csv)")
+        page.append(
+            "[← К исследованию](../../../PSAR/README.md#часть-2-разбор-стратегии-sar-по-тренду-на-h4) · [CSV со всеми столбцами]("
+            + f"{name}.csv)"
+        )
         page += [
             "",
             "Время московское. Цены — фактические цены контракта. R — результат, делённый на",
@@ -619,7 +622,10 @@ def journals(d: pd.DataFrame) -> None:
             f"| {name} | {len(t)} | {t['вход'].iloc[0][:10]} | {t['вход'].iloc[-1][:10]} "
             f"| [таблица]({name}.md) · [CSV]({name}.csv) |"
         )
-    lines += ["", "[← К исследованию](../README.md)"]
+    lines += [
+        "",
+        "[← К исследованию](../../../PSAR/README.md#часть-2-разбор-стратегии-sar-по-тренду-на-h4)",
+    ]
     (folder / "README.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
