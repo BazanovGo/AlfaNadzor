@@ -322,6 +322,7 @@ def prepare_asset(
     plan = roll_plan(volume, expiry, calendar, p.roll)
     inside = [d for d in calendar if d <= stop]
     sessions = restore_sessions(inside)
+    open_dates = sorted(set(inside) | set(sessions.time_from.dt.date))
     chunks = []
     for secid in plan.unique():
         selected = plan[(plan == secid) | (plan.shift() == secid)]
@@ -344,7 +345,7 @@ def prepare_asset(
         # The evening after the last IS day already belongs to the holdout.
         edge = sessions.time_till.max().tz_localize(p.tz)
         minutes = without_broken(minutes, p.broken_minutes.get(secid, ()))
-        minutes = quarantine(minutes[minutes.begin < edge], inside)
+        minutes = quarantine(minutes[minutes.begin < edge], open_dates)
         assigned = assign_sessions(minutes, sessions, p.tz)
         assigned = assigned[assigned.tradedate.isin(selected.index)]
         chunks.append(assigned.assign(ticker=asset, secid=secid))

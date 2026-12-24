@@ -68,8 +68,30 @@ def test_clock_changes() -> None:
     assert session_minutes(date(2021, 3, 1)) == (420, 1140)
     assert session_minutes(date(2022, 7, 12)) == (420, 1145)
     assert session_minutes(date(2023, 7, 10)) == (530, 1145)
+    assert session_minutes(date(2025, 6, 2)) == (530, 1145)
+    assert session_minutes(date(2026, 3, 23)) == (530, 1140)
+    assert session_minutes(date(2026, 7, 14)) == (410, 1140)
     with pytest.raises(ValueError):
-        restore_sessions([date(2025, 1, 3)])
+        restore_sessions([date(2026, 12, 16)])
+
+
+def test_evening_and_weekend_belong_to_the_official_day() -> None:
+    def owner(days: list[date], *moments: str) -> list[date]:
+        x = pd.DataFrame({"begin": pd.to_datetime(list(moments)).tz_localize("Europe/Moscow")})
+        return list(assign_sessions(x, restore_sessions(days), "Europe/Moscow").tradedate)
+
+    old = [date(2025, 6, 6), date(2025, 6, 9)]
+    assert owner(old, "2025-06-06 18:00", "2025-06-06 20:00", "2025-06-09 10:00") == [
+        old[0], old[1], old[1],
+    ]  # fmt: skip
+    new = [date(2026, 11, 3), date(2026, 11, 5), date(2026, 11, 6), date(2026, 11, 9)]
+    found = owner(
+        new, "2026-11-03 07:00", "2026-11-03 20:00", "2026-11-04 20:00", "2026-11-06 23:00",
+        "2026-11-07 10:00", "2026-11-08 18:59", "2026-11-09 19:00",
+    )  # fmt: skip
+    assert found == [new[0], new[0], new[1], new[2], new[3], new[3], new[3]]
+    with pytest.raises(ValueError, match="вне"):  # weekends before the change stay closed
+        owner(old, "2025-06-07 12:00")
 
 
 def test_roll_starts_at_common_minute() -> None:

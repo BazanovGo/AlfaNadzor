@@ -134,6 +134,11 @@ def roll_plan(
 
 
 # Late evening opening on single dates of December 2018 (see tools/build_diagnostic.py).
+# Changes of 2026, checked on 24.12.2026 with timestamps and volumes only. Sums of minute volumes
+# never exceed the official daily volume of Si under this rule and do under every other one.
+SAME_DAY_EVENING = date(2026, 3, 23)  # no clearing breaks, the evening belongs to its own date
+EXTRA_DAYS = date(2026, 7, 18)  # weekends and holidays trade into the next trading day
+CHECKED_UNTIL = date(2026, 12, 15)
 LATE_EVENING = frozenset(date(2018, 12, d) for d in (6, 13, 14, 19, 20, 21, 27))
 
 
@@ -144,10 +149,21 @@ def session_minutes(day: date) -> tuple[int, int]:
         (date(2021, 3, 1), 420),
         (date(2022, 9, 12), 540),
         (date(2023, 7, 10), 530),
+        (date(2026, 7, 14), 410),
     ):
         if day >= since:
             morning = start
+    if day >= SAME_DAY_EVENING:  # only keeps hourly bars on the clock, trading is continuous
+        return morning, 1140
     return morning, 1145 if day >= date(2022, 7, 12) or day in LATE_EVENING else 1140
+
+
+def extra_days(previous: date | None, day: date) -> list[date]:
+    """Dates between two trading days when the exchange may hold an additional session."""
+    if previous is None:
+        return []
+    between = [previous + timedelta(days=i) for i in range(1, (day - previous).days)]
+    return [d for d in between if d >= EXTRA_DAYS]
 
 
 def restore_sessions(days: list[date]) -> pd.DataFrame:
@@ -156,15 +172,18 @@ def restore_sessions(days: list[date]) -> pd.DataFrame:
     The evening belongs to the next trading day. Session ends are upper bounds: a bar can
     become available later than in reality, never earlier.
     """
-    if any(day >= date(2025, 1, 1) for day in days):
-        raise ValueError("Восстановление расписания проверено только до 2025 года")
+    if any(day > CHECKED_UNTIL for day in days):
+        raise ValueError(f"Восстановление расписания проверено только до {CHECKED_UNTIL}")
     rows = []
     previous: date | None = None
     for day in sorted(set(days)):
-        if previous:
+        if previous and previous < SAME_DAY_EVENING:
             rows.append((day, previous, session_minutes(previous)[1], DAY))
+        rows += [(day, extra, 590, DAY) for extra in extra_days(previous, day)]
         morning, evening = session_minutes(day)
         rows += [(day, day, morning, 600), (day, day, 600, evening)]
+        if day >= SAME_DAY_EVENING:
+            rows.append((day, day, evening, DAY))
         previous = day
     out = pd.DataFrame(rows, columns=["tradedate", "on", "a", "b"])
     base = pd.to_datetime(out.on)
