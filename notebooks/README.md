@@ -9,3 +9,4 @@
 <!-- alfanadzor:end -->
 
 - [PSAR_H4](PSAR_H4/trades/README.md) — журнал сделок «SAR по тренду» на H4. Разбор стратегии — в [PSAR](../PSAR/README.md)
+- [SMA_H4](SMA_H4/trades/README.md) — журнал сделок SMA(200) без SAR на H4
