@@ -27,20 +27,20 @@ WHOLE = {
 SMALL = {"AHPR", "SD HPR", "среднее геометрическое G", "EGM = √(AHPR² − SD²)"}
 
 
-def keep(name: str) -> None:
+def keep(name: str, folder_name: str = "h4") -> None:
     """Графики для страницы на GitHub. Остальные живут только в ноутбуке."""
-    folder = HERE / "charts/h4"
+    folder = HERE / "charts" / folder_name
     folder.mkdir(parents=True, exist_ok=True)
     plt.savefig(folder / f"{name}.png", dpi=130, bbox_inches="tight", pad_inches=0.15)
 
 
-def days() -> pd.DataFrame:
-    d: pd.DataFrame = pd.read_pickle(T.OUT / "days.pkl")
+def days(system: str = "SAR") -> pd.DataFrame:
+    d: pd.DataFrame = pd.read_pickle(T.OUT / f"{T.SYSTEMS[system][1]}days.pkl")
     return d
 
 
-def load() -> pd.DataFrame:
-    d: pd.DataFrame = pd.read_pickle(T.OUT / "trades.pkl")
+def load(system: str = "SAR") -> pd.DataFrame:
+    d: pd.DataFrame = pd.read_pickle(T.OUT / f"{T.SYSTEMS[system][1]}trades.pkl")
     return d
 
 
@@ -97,7 +97,7 @@ def fig_equity(d: pd.DataFrame) -> None:
 def fig_years(d: pd.DataFrame) -> None:
     t = d.pivot_table(index="asset", columns="year", values="r", aggfunc="sum").loc[list(ALL)]
     fig, ax = plt.subplots(figsize=(14, 3.9), layout="constrained")
-    title(fig, "Итог года по инструментам, R (1 R — риск до стопа)")
+    title(fig, "Итог года по инструментам, R (1 R — ход в 3 ATR при входе)")
     ax.imshow(t, cmap=HEAT, vmin=-15, vmax=15, aspect="auto")
     for (i, j), v in np.ndenumerate(t.to_numpy()):
         if np.isfinite(v):
@@ -236,7 +236,7 @@ def fig_patterns(p: pd.DataFrame) -> None:
         ax.text(
             j,
             i,
-            ru(v),
+            ru(v) if np.isfinite(v) else "—",
             ha="center",
             va="center",
             fontsize=9,
@@ -677,7 +677,10 @@ def fig_sizing(m: pd.DataFrame) -> None:
     fig, axes = plt.subplots(
         2, 1, figsize=(14, 6.2), height_ratios=[2, 1], sharex=True, layout="constrained"
     )
-    title(fig, f"Пять инструментов вместе, риск {ru(risk * 100, 1)}% капитала на сделку")
+    title(
+        fig,
+        f"Пять инструментов вместе, риск {ru(risk * 100, 1 if risk > 0.01 else 2)}% капитала на сделку",
+    )
     for k, color, label in ((1, BLUE, "риск под просадку 20%"), (0.5, GRAY, "вдвое меньше")):
         w = (1 + risk * k * s).cumprod()
         axes[0].plot(w.index, w, color=color, lw=1.9, label=label)
@@ -700,3 +703,149 @@ def by_year(m: pd.DataFrame) -> Any:
     out = t.groupby(t.index.year).apply(lambda q: ((1 + risk * q).prod(min_count=1) - 1) * 100)
     out.index.name = None
     return out.T.style.format(lambda v: "—" if np.isnan(v) else ru(v, 1))
+
+
+# --- SMA(200) против SAR
+
+
+def fig_average(d: pd.DataFrame, name: str = "Si", number: int = 0, before: int = 70) -> None:
+    """Сделка SMA(200) и ложные входы перед ней, непрерывный ряд цен."""
+    a = asset("H4", name)
+    x = d[d.asset == name]
+    t = x.iloc[number - 1]
+    begin = a.b.index.get_loc(t.entry) - before
+    end = a.b.index.get_loc(t.exit) + 6
+    at = np.arange(begin, end)
+    fig, ax = plt.subplots(figsize=(14, 4.8), layout="constrained")
+    title(fig, f"SMA(200) на {name}: ложные входы у средней и один длинный ход, №{number}")
+    ax.vlines(at, a.l[at], a.h[at], color="#a5a5a5", lw=1)
+    ax.plot(at, a.c[at], color="#6f7d8b", lw=1, label="цена, непрерывный ряд")
+    ax.plot(at, talib.SMA(a.c, 200)[at], color=INK, lw=1.8, label="SMA(200)")
+    for q in x.itertuples():
+        i, j = a.b.index.get_loc(q.entry), a.b.index.get_loc(q.exit)
+        if i < begin or j >= end:
+            continue
+        color = BLUE if q.r > 0 else ORANGE
+        ax.plot([i, j], [a.o[i], a.o[j]], color=color, lw=1.6)
+        ax.plot(i, a.o[i], "^" if q.side > 0 else "v", color=color, ms=9)
+        if q.Index == t.name:
+            text = f"{q.r:+.2f} R".replace(".", ",")
+            ax.annotate(
+                text, ((i + j) / 2, (a.o[i] + a.o[j]) / 2), (12, -14), textcoords="offset points"
+            )
+    ax.set_xticks(at[::20], [f"{a.b.index[k]:%d.%m.%y}" for k in at[::20]])
+    ax.legend(frameon=False)
+
+
+def versus(pairs: dict[str, tuple[pd.DataFrame, pd.DataFrame]]) -> pd.DataFrame:
+    """Два правила рядом: пять инструментов, сделки в R и портфель с риском под просадку 20%."""
+    out = {}
+    for label, (d, m) in pairs.items():
+        early, late = T.split(T.together(m, FULL))
+        risk = T.allowed(early)
+        for period, x, s in (
+            (EARLY, d[d.year < 2024], early),
+            (LATE, d[d.year >= 2024], late),
+        ):
+            r = x[x.asset.isin(FULL)].r
+            top = np.sort(r)[::-1]
+            _, year, drop = T.outcome(s, risk)
+            out[f"{label}, {period}"] = {
+                "сделок": len(r),
+                "прибыльных, %": (r > 0).mean() * 100,
+                "прибыль / убыток": r[r > 0].mean() / -r[r <= 0].mean(),
+                "ожидание, R": r.mean(),
+                "фактор прибыли": r[r > 0].sum() / -r[r <= 0].sum(),
+                "баров в сделке, в среднем": x[x.asset.isin(FULL)].bars.mean(),
+                "итог, R": r.sum(),
+                "итог без 5% лучших сделок, R": top[round(len(r) * 0.05) :].sum(),
+                "Шарп портфеля": s.mean() / s.std() * np.sqrt(252),
+                "риск на сделку под просадку 20%, %": risk * 100,
+                "% в год": year,
+                "просадка, %": drop,
+            }
+    return pd.DataFrame(out)
+
+
+def gap(a: pd.DataFrame, b: pd.DataFrame) -> pd.DataFrame:
+    """Разница Шарпа двух портфелей и её 95% интервал, блоки по 20 дней."""
+    rows = []
+    parts = zip(
+        (EARLY, LATE), T.split(T.together(a, FULL)), T.split(T.together(b, FULL)), strict=True
+    )
+    for period, x, y in parts:
+        sharpe = lambda v: v.mean(-1) / v.std(-1) * np.sqrt(252)  # noqa: E731
+        u, w = x.to_numpy(), y.to_numpy()
+        at = T.blocks(len(u))
+        many = sharpe(u[at]) - sharpe(w[at])
+        low, high = np.percentile(many, [2.5, 97.5])
+        rows.append((period, sharpe(u) - sharpe(w), low, high, np.corrcoef(u, w)[0, 1]))
+    cols = ["период", "разница Шарпа", "нижняя граница", "верхняя граница", "корреляция правил"]
+    return pd.DataFrame(rows, columns=cols)
+
+
+def parts(f: pd.DataFrame) -> pd.DataFrame:
+    """Сколько SMA(200) зарабатывает за 100 баров вместе с SAR и без него."""
+    rows = []
+    for period, x in ((EARLY, f[f.year < 2024]), (LATE, f[f.year >= 2024])):
+        v = x.groupby("day")[["both", "both_bars", "alone", "alone_bars"]].sum().to_numpy(float)
+        many = v[T.blocks(len(v))].sum(1)
+        rate = lambda z, k: z[..., k] / z[..., k + 1] * 100  # noqa: E731
+        total = v.sum(0)
+        low, high = np.percentile(rate(many, 0) - rate(many, 2), [2.5, 97.5])
+        share = total[1] / (total[1] + total[3]) * 100
+        rows.append((period, share, total[0], total[2], rate(total, 0), rate(total, 2), low, high))
+    cols = ["период", "время с SAR, %", "заработано с SAR", "заработано без SAR"]
+    cols += ["за 100 баров с SAR", "за 100 баров без SAR", "разница: от", "разница: до"]
+    return pd.DataFrame(rows, columns=cols)
+
+
+def fig_versus(a: pd.DataFrame, b: pd.DataFrame, f: pd.DataFrame) -> None:
+    fig, axes = plt.subplots(1, 2, figsize=(14, 4.8), width_ratios=[2, 1], layout="constrained")
+    title(fig, "SAR по тренду и SMA(200): пять инструментов, риск подобран под просадку 20%")
+    for m, color, label in ((a, BLUE, "SAR по тренду"), (b, GRAY, "SMA(200) без SAR")):
+        s = T.together(m, FULL)
+        risk = T.allowed(T.split(s)[0])
+        text = f"{label}, риск {ru(risk * 100, 2)}%"
+        axes[0].plot(s.index, (1 + risk * s).cumprod(), color=color, lw=1.9, label=text)
+    axes[0].axvspan(pd.Timestamp("2024-01-01"), s.index[-1], color="#f1f1f1", zorder=0)
+    axes[0].set_yscale("log")
+    axes[0].set_yticks([1, 2, 5, 10, 20], ["1", "2", "5", "10", "20"])
+    axes[0].yaxis.set_minor_formatter(lambda *_: "")
+    axes[0].set_ylabel("капитал, раз")
+    axes[0].legend(frameon=False)
+    t = parts(f)
+    for k, (c, color, label) in enumerate(
+        (
+            ("за 100 баров с SAR", BLUE, "SAR тоже в рынке"),
+            ("за 100 баров без SAR", GRAY, "SAR вне рынка"),
+        )
+    ):
+        bars = axes[1].bar(np.arange(2) + (k - 0.5) * 0.38, t[c], 0.36, color=color, label=label)
+        axes[1].bar_label(bars, [ru(v) for v in t[c]], padding=2)
+    axes[1].set_xticks(range(2), t["период"])
+    axes[1].set_title("SMA(200): прибыль за 100 баров")
+    axes[1].set_ylabel("обычных дневных ходов, до издержек")
+    axes[1].grid(axis="x", visible=False)
+    axes[1].margins(y=0.25)
+    axes[1].legend(frameon=False, loc="upper right", fontsize=9)
+
+
+def far(d: pd.DataFrame) -> pd.DataFrame:
+    """Сделки 2015–2023 по четвертям расстояния до средней в момент сигнала."""
+    key = "расстояние до SMA(200), ATR"
+    x = d[(d.year < 2024) & d.asset.isin(FULL)]
+    zone = x.groupby("asset")[key].transform(lambda v: pd.qcut(v, 4, labels=False))
+    g = x.groupby(zone)
+    names = ["у самой средней", "близко", "дальше", "далеко"]
+    return pd.DataFrame(
+        {
+            "вход": names,
+            "сделок": g.size().to_numpy(),
+            "расстояние, ATR": g[key].mean().to_numpy(),
+            "прибыльных, %": g.r.apply(lambda v: (v > 0).mean() * 100).to_numpy(),
+            "средний убыток, R": g.r.apply(lambda v: v[v <= 0].mean()).to_numpy(),
+            "средняя прибыль, R": g.r.apply(lambda v: v[v > 0].mean()).to_numpy(),
+            "ожидание, R": g.r.mean().to_numpy(),
+        }
+    )
