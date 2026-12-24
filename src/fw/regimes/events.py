@@ -252,9 +252,12 @@ class Ready:
         """Signed features are mirrored in a falling regime."""
         if e.turn is None:
             return self.codes
-        mirror = np.array([signed(k) for k in self.names])
-        flip = (e.turn < 0)[None] & mirror[:, None] & (self.codes < bins)
-        return np.where(flip, bins - 1 - self.codes, self.codes).astype(np.int8)
+        out, falling = self.codes.copy(), e.turn < 0
+        for j, k in enumerate(self.names):  # one row at a time: the table is large on M1
+            if signed(k):
+                flip = falling & (out[j] < bins)
+                out[j, flip] = bins - 1 - out[j, flip]
+        return out
 
 
 def ready(row: dict[str, Any], leaders: list[dict[str, Any]], path: Path, run: str) -> Ready:
