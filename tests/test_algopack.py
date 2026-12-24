@@ -12,7 +12,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from fw.backtest import execute
-from fw.controls import controls
+from fw.controls import controls, statistical_checks
 from fw.core import Query
 from fw.core.config import Instrument
 from fw.core.statistics import adjusted
@@ -108,3 +108,13 @@ def test_no_future(sample: tuple, n: int) -> None:
 def test_controls(sample: tuple) -> None:
     q, _, raw, seed = sample
     assert controls(q, raw, seed)["passed"]
+
+
+def test_control_alarm_counts_the_series_checked_together(sample: tuple) -> None:
+    q, _, raw, seed = sample
+    ticker = q.tickers[0]
+    close = continuous(q, raw, ticker).signal_close
+    one, many = (statistical_checks(close, ticker, seed, False, n) for n in (1, 42))
+    assert many["null_test"]["p_adjusted"] >= one["null_test"]["p_adjusted"]
+    # The sensitivity test is not weakened.
+    assert many["effect_test"] == one["effect_test"]

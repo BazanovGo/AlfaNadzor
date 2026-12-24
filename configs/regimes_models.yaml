@@ -1,0 +1,15 @@
+# Этап 4: модели машинного обучения. Значения заданы до просмотра результатов, сетки нет.
+# Менять с записью причины.
+events: configs/regimes_events.yaml   # вопросы, признаки, базовые модели
+questions: [move_1, move_10, side_1, side_10, first_2, trend_lasts, trend_reverses,
+            volatility_grows, now_move, now_side]
+rows: 40000                # баров обучения, равномерно по прошлому
+held: 0.25                 # последняя часть прошлого для числа деревьев и силы сжатия
+trees: 120
+learning_rate: 0.08
+leaves: 8
+leaf_rows: 200
+states: 3                  # скрытых состояний HMM
+clusters: 8
+penalties: [0.003, 0.03, 0.3, 3]
+version: 2                 # 24.12.2026, после пробы на BR D1 и до основного прогона: сжатие bayes усилено, на D1 она переобучалась
