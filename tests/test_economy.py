@@ -3,8 +3,9 @@
 from pathlib import Path
 
 import numpy as np
+import yaml
 
-from fw.regimes import economy
+from fw.regimes import economy, exit_grid
 from fw.regimes.indicators import Bars
 from fw.regimes.stage2 import Series
 
@@ -61,3 +62,19 @@ def test_exits() -> None:
     top, low = np.full(n, 100.5), np.full(n, 98.0)
     faded = economy._fade(cross, np.r_[close[:2], 100, 100, 99, close[5:]], top, low, 3, seg)
     assert faded.tolist() == [0, 0, -1, -1] + [0] * 8
+
+
+def test_grid_contains_the_stage5_rule_and_forward_choice_uses_the_past() -> None:
+    cfg = exit_grid.Settings.model_validate(
+        yaml.safe_load(Path("configs/regimes_exit_grid.yaml").read_text("utf-8"))
+    )
+    s = walk()
+    found, plain = exit_grid.positions(s, cfg)
+    known = economy.decisions(s, CONFIG)
+    assert np.array_equal(found[cfg.variants.index((20, 14, 3))], known["fading_exit"])
+    assert np.array_equal(plain[cfg.windows.index(20)], known["breakout"])
+    years = np.repeat([2016, 2017, 2018, 2019], 50)
+    x = np.random.default_rng(5).normal(0, 1, (4, 200))
+    chosen, picks = exit_grid.forward(x, years, 2018)
+    x[:, years == 2019] += 9
+    assert exit_grid.forward(x, years, 2018)[1] == picks and len(chosen) == 100
