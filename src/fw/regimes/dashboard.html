@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Рыночные режимы: дашборд и итоговый отчёт</title>
+<style>
+:root{color-scheme:light;--page:#f6f6f5;--card:#fff;--ink:#191919;--ink2:#5f5f5f;--line:#e4e4e2;--mid:#dcdcda;--up:#257de0;--down:#ec4647;--flat:#a3a3a0;--unk:#efefed;--s1:#257de0;--s2:#f47230;--s3:#00b894;--good:#006c10;--bad:#b42526;--heat:37,125,224}
+@media (prefers-color-scheme:dark){:root:where(:not([data-theme=light])){color-scheme:dark;--page:#111;--card:#191919;--ink:#efefef;--ink2:#a4a4a4;--line:#2e2e2e;--mid:#3a3a3a;--up:#338ced;--down:#eb6263;--flat:#7b7b78;--unk:#2a2a2a;--s1:#338ced;--s2:#e76624;--s3:#00a888;--good:#4ecb60;--bad:#f08a8a;--heat:51,140,237}}
+:root[data-theme=dark]{color-scheme:dark;--page:#111;--card:#191919;--ink:#efefef;--ink2:#a4a4a4;--line:#2e2e2e;--mid:#3a3a3a;--up:#338ced;--down:#eb6263;--flat:#7b7b78;--unk:#2a2a2a;--s1:#338ced;--s2:#e76624;--s3:#00a888;--good:#4ecb60;--bad:#f08a8a;--heat:51,140,237}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1240px;margin:0 auto;padding:10px 20px 60px}
+header{max-width:1240px;margin:0 auto;padding:28px 20px 12px}
+h1{font-size:26px;line-height:1.2;margin:0 0 6px;text-wrap:balance}
+h2{font-size:19px;margin:30px 0 10px}
+h3{font-size:15px;margin:0 0 2px}
+p{margin:6px 0 10px;max-width:78ch}
+.sub{color:var(--ink2);font-size:13.5px}
+nav{position:sticky;top:0;z-index:5;background:var(--page);border-bottom:1px solid var(--line)}
+nav div{max-width:1240px;margin:0 auto;padding:0 12px;display:flex;overflow-x:auto}
+nav button{border:0;background:none;color:var(--ink2);font:inherit;padding:11px 10px;cursor:pointer;white-space:nowrap;border-bottom:2px solid transparent}
+nav button[aria-selected=true]{color:var(--ink);border-color:var(--ink);font-weight:600}
+section[hidden]{display:none}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr))}
+.tiles{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));margin:14px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;min-width:0}
+.tile b{display:block;font-size:27px;line-height:1.2;font-weight:600}
+.tile span{color:var(--ink2);font-size:13px}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:14px 0}
+label{font-size:12.5px;color:var(--ink2);display:grid;gap:3px}
+label{min-width:0;max-width:100%}
+label select{width:100%}
+select,input{font:inherit;min-width:0;width:auto;font-size:14px;color:var(--ink);background:var(--card);border:1px solid var(--mid);border-radius:7px;padding:6px 8px;max-width:100%}
+button.act{font:inherit;font-size:14px;border:1px solid var(--mid);background:var(--card);color:var(--ink);border-radius:7px;padding:6px 12px;cursor:pointer}
+:focus-visible{outline:2px solid var(--up);outline-offset:1px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;font-size:13.5px;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:6px 9px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-weight:600;color:var(--ink2);font-size:12.5px}
+td.n,th.n{text-align:right;white-space:nowrap}
+th[data-k]{cursor:pointer}
+th[aria-sort]::after{content:" ↓"}
+th[aria-sort=ascending]::after{content:" ↑"}
+td.h{text-align:center;min-width:62px}
+svg{display:block;width:100%;overflow:visible}
+svg text{fill:var(--ink2);font-size:11.5px;font-family:inherit}
+svg text.k{fill:var(--ink)}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:var(--ink2);margin:4px 0 6px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.legend i.l{height:3px;vertical-align:3px;width:16px}
+#tip{position:fixed;z-index:20;pointer-events:none;background:var(--card);color:var(--ink);border:1px solid var(--mid);border-radius:8px;padding:7px 10px;font-size:12.5px;box-shadow:0 4px 16px #0003;max-width:290px;display:none}
+#tip div{display:flex;gap:10px;justify-content:space-between}
+#tip div span{color:var(--ink2)}
+#tip div b{font-weight:600;text-align:right}
+details{margin-top:8px;font-size:13px}
+summary{cursor:pointer;color:var(--ink2)}
+.yes{color:var(--good);font-weight:600}.no{color:var(--bad);font-weight:600}.weak{font-weight:600}
+dl{display:grid;grid-template-columns:minmax(90px,130px) 1fr;gap:4px 12px;margin:8px 0 0;font-size:13.5px}
+dt{color:var(--ink2)}dd{margin:0}
+li{margin:4px 0;max-width:78ch}
+</style>
+</head>
+<body>
+<header><h1>Рыночные режимы: что распознаётся, что прогнозируется и что приносит деньги</h1>
+<p class="sub" id="lead"></p></header>
+<nav><div role="tablist" id="tabs"></div></nav>
+<main id="main"></main>
+<div id="tip" role="status"></div>
+<script>
+"use strict";
+const D=/*DATA*/null;
+const NS="http://www.w3.org/2000/svg";
+const $=(t,a={},...k)=>{const e=document.createElement(t);for(const[n,v]of Object.entries(a)){if(n==="text")e.textContent=v;else if(n.startsWith("on"))e.addEventListener(n.slice(2),v);else if(v!==null&&v!==undefined&&v!==false)e.setAttribute(n,v)}e.append(...k.filter(x=>x!==null&&x!==undefined));return e};
+const S=(t,a={},...k)=>{const e=document.createElementNS(NS,t);for(const[n,v]of Object.entries(a)){if(n==="text")e.textContent=v;else if(v!==null)e.setAttribute(n,v)}e.append(...k);return e};
+const f=(v,d=2)=>v===null||v===undefined?"–":Number(v).toFixed(d).replace(".",",").replace("-","−");
+const pc=(v,d=1)=>v===null||v===undefined?"–":f(100*v,d)+"%";
+const big=v=>Math.round(v).toString().replace(/\B(?=(\d{3})+$)/g," ");
+const sg=(v,d=1)=>(v>0?"+":"")+f(v,d);
+const REG=["Вниз","Флет","Вверх","Не знаю"],RC=["var(--down)","var(--flat)","var(--up)","var(--unk)"];
+const TF={M1:"M1",M10:"M10",H1:"H1",D1:"D1"};
+const LAB={price_sma:"Цена и SMA",ema_pair:"Пара EMA",ema_fan:"Веер EMA",ema_slope:"Наклон EMA",hma:"HMA",kama:"KAMA",dema:"DEMA",tema:"TEMA",macd:"MACD",di:"+DI/−DI",supertrend:"Supertrend",parabolic:"Parabolic SAR",ichimoku:"Ichimoku",aroon:"Aroon",vortex:"Vortex",momentum:"Моментум ряда",regression_slope:"Наклон регрессии",alligator:"Alligator",adx:"ADX",choppiness:"Choppiness",efficiency:"Efficiency Ratio",regression_fit:"R² регрессии",band_width:"Ширина Боллинджера",squeeze:"TTM Squeeze",vhf:"VHF",random_walk_index:"Random Walk Index",fractal_dimension:"Fractal Dimension",hurst:"Hurst",variance_ratio:"Variance Ratio",autocorrelation:"Автокорреляция",displacement_atr:"Смещение в ATR",trend_intensity:"Trend Intensity",rsi:"RSI",stochastic:"Stochastic, Williams %R",stoch_rsi:"StochRSI",cci:"CCI",roc:"ROC",tsi:"TSI",cmo:"CMO",awesome:"Awesome Oscillator",trix:"TRIX",rsi_divergence:"Дивергенция RSI",elder_ray:"Elder Ray",natr:"ATR, NATR",bollinger:"Боллинджер %B",keltner:"Кельтнер",realized:"Реализованная вол.",parkinson:"Parkinson",garman_klass:"Garman–Klass",yang_zhang:"Yang–Zhang",garch:"GARCH",narrow_range:"Узкий диапазон, NR",chaikin_volatility:"Chaikin Volatility",donchian:"Donchian",swings:"Свинги HH/LL",zigzag:"ZigZag",opening_range:"Диапазон открытия",previous_session:"Прошлая сессия, Pivot",inside_bar:"Inside bar",regression_channel:"Регрессионный канал",obv:"OBV",mfi:"MFI",cmf:"CMF, A/D",force_index:"Force Index",session_vwap:"VWAP сессии",rolling_vwap:"Скользящий VWAP",anchored_vwap:"Anchored VWAP",relative_volume:"Относительный объём",volume_profile:"Профиль объёма",zscore:"z-score",kalman:"Фильтр Калмана",half_life:"Half-life",cusum:"CUSUM"};
+const GR={direction:"Направление",trend_or_flat:"Тренд или флет",strength:"Сила",volatility:"Волатильность",structure:"Структура цены",volume:"Объём",statistics:"Статистика"};
+const Q={now:"Режим сейчас",size_1:"Размер движения, 1 свеча",size_2_5:"Размер движения, 2–5 свечей",size_10:"Размер движения, 10–100 свечей",side_1:"Сторона, 1 свеча",side_2_5:"Сторона, 2–5 свечей",side_10:"Сторона, 10–100 свечей"};
+const RULE={fading_exit:"Пробой + выход при падении ADX",breakout:"Обычный пробой",timed_exit:"Пробой + выход через 14 свечей",reversion:"Возврат к среднему",adx_filter:"Пробой с фильтром ADX > 25",switch:"Переключение по ADX",after_squeeze:"Пробой после сжатия",false_breakout:"Ложный пробой",adaptive_risk:"Адаптивный стоп и тейк"};
+const lab=n=>LAB[n]||n;
+const tip=document.getElementById("tip");
+const show=(ev,rows)=>{tip.replaceChildren(...rows.map(([a,b])=>$("div",{},$("span",{text:a}),$("b",{text:b}))));tip.style.display="block";const r=tip.getBoundingClientRect(),x=ev.clientX??ev.target.getBoundingClientRect().left,y=ev.clientY??ev.target.getBoundingClientRect().bottom;tip.style.left=Math.max(6,Math.min(x+14,innerWidth-r.width-6))+"px";tip.style.top=(y+16+r.height>innerHeight?Math.max(6,y-r.height-12):y+16)+"px"};
+const hide=()=>tip.style.display="none";
+const hot=(e,rows)=>{e.addEventListener("pointermove",ev=>show(ev,rows()));e.addEventListener("pointerleave",hide);e.addEventListener("focus",ev=>show(ev,rows()));e.addEventListener("blur",hide);return e};
+const table=(head,rows)=>$("div",{class:"scroll"},$("table",{},$("thead",{},$("tr",{},...head.map((h,i)=>$("th",{text:h,class:i?"n":null})))),$("tbody",{},...rows.map(r=>$("tr",{},...r.map((c,i)=>c instanceof Node?$("td",{class:i?"n":null},c):$("td",{text:c,class:i?"n":null})))))));
+const more=(name,make)=>{const d=$("details",{},$("summary",{text:name}));d.addEventListener("toggle",()=>{if(d.open&&d.childNodes.length===1)d.append(make())});return d};
+const card=(title,sub,...k)=>$("div",{class:"card"},$("h3",{text:title}),sub?$("div",{class:"sub",text:sub}):null,...k);
+const legend=items=>$("div",{class:"legend"},...items.map(([n,c,l])=>$("span",{},$("i",{style:"background:"+c,class:l?"l":null}),n)));
+const pick=(name,opts,val,fn)=>{const s=$("select",{onchange:e=>fn(e.target.value)},...opts.map(([v,t])=>$("option",{value:v,text:t,selected:v===val?"":null})));return $("label",{},name,s)};
+const ticks=(a,b,n=5)=>{const r=(b-a)||1,s=10**Math.floor(Math.log10(r/n)),q=[1,2,5,10].find(k=>r/(k*s)<=n)*s,o=[];for(let v=Math.ceil(a/q-1e-9)*q;v<=b+1e-9*q;v+=q)o.push(Math.abs(v)<1e-12?0:v);return o};
+const redraw=[];
+const plot=(h,draw)=>{const box=$("div");const go=()=>{const w=box.clientWidth;if(w>40){box.replaceChildren(draw(w,h))}};redraw.push([box,go]);return box};
+const flush=()=>{for(let i=redraw.length-1;i>=0;i--)if(!redraw[i][0].isConnected)redraw.splice(i,1);redraw.forEach(r=>r[1]())};
+/* Lines on a common x. series: {name,color,x,y}. */
+const lines=(h,o)=>plot(h,(w)=>{const L=o.left||46,R=o.right||12,T=10,B=26,s=o.series.filter(q=>q.y.some(v=>v!==null));
+  const xs=s.flatMap(q=>q.x),ys=s.flatMap(q=>q.y).filter(v=>v!==null);let y0=o.y0??Math.min(...ys),y1=o.y1??Math.max(...ys);if(y0===y1)y1=y0+1;const tx=o.log?Math.log:v=>v,x0=tx(o.x0??Math.min(...xs)),x1=tx(o.x1??Math.max(...xs));
+  const X=v=>L+(tx(v)-x0)/(x1-x0||1)*(w-L-R),Y=v=>T+(y1-v)/(y1-y0)*(h-T-B),g=S("svg",{viewBox:`0 0 ${w} ${h}`,height:h,role:"img","aria-label":o.label});
+  for(const t of ticks(y0,y1,4))g.append(S("line",{x1:L,x2:w-R,y1:Y(t),y2:Y(t),stroke:"var(--line)"}),S("text",{x:L-6,y:Y(t)+4,"text-anchor":"end",text:o.fy(t)}));
+  const xt=o.xt||ticks(x0,x1,Math.max(3,Math.floor(w/90)));let end=-99;for(const t of xt){const x=X(t);if(x-end<34)continue;end=x;g.append(S("text",{x,y:h-8,"text-anchor":"middle",text:o.fx(t)}))}
+  if(o.diag)g.append(S("line",{x1:X(0),y1:Y(0),x2:X(1),y2:Y(1),stroke:"var(--ink2)","stroke-width":1.5,"stroke-dasharray":"6 4"}));
+  if(y0<0&&y1>0)g.append(S("line",{x1:L,x2:w-R,y1:Y(0),y2:Y(0),stroke:"var(--ink2)"}));
+  for(const q of s){let d="",on=false;q.y.forEach((v,i)=>{if(v===null){on=false;return}d+=(on?"L":"M")+X(q.x[i]).toFixed(1)+" "+Y(v).toFixed(1);on=true});g.append(S("path",{d,fill:"none",stroke:q.color,"stroke-width":2,"stroke-linejoin":"round","stroke-linecap":"round"}));if(o.dots)q.y.forEach((v,i)=>{if(v!==null)g.append(S("circle",{cx:X(q.x[i]),cy:Y(v),r:4,fill:q.color,stroke:"var(--card)","stroke-width":2}))})}
+  const c=S("line",{y1:T,y2:h-B,stroke:"var(--ink2)",visibility:"hidden"}),hit=S("rect",{x:L,y:0,width:Math.max(1,w-L-R),height:h,fill:"transparent"});g.append(c,hit);
+  const all=[...new Set(xs)].sort((a,b)=>a-b);hit.addEventListener("pointermove",ev=>{const r=g.getBoundingClientRect(),px=(ev.clientX-r.left)*w/r.width;let b=all[0];for(const v of all)if(Math.abs(X(v)-px)<Math.abs(X(b)-px))b=v;c.setAttribute("x1",X(b));c.setAttribute("x2",X(b));c.setAttribute("visibility","visible");show(ev,[[o.xname||"",(o.fxt||o.fx)(b)],...s.map(q=>{const i=q.x.indexOf(b);return[q.name,i<0||q.y[i]===null?"–":(o.ft||o.fy)(q.y[i],q,i)]})])});hit.addEventListener("pointerleave",()=>{hide();c.setAttribute("visibility","hidden")});return g});
+/* Points with 95% intervals, one row per item. */
+const forest=(rows,o)=>plot(rows.length*24+34,(w,h)=>{const L=o.left||110,R=56,g=S("svg",{viewBox:`0 0 ${w} ${h}`,height:h,role:"img","aria-label":o.label});const v=rows.flatMap(r=>[r.lo,r.hi,r.v]).concat(0);let a=Math.min(...v),b=Math.max(...v);if(o.cap){a=Math.max(a,-o.cap);b=Math.min(b,o.cap)}if(a===b)b=a+1;const X=q=>L+(Math.max(a,Math.min(b,q))-a)/(b-a)*(w-L-R);
+  for(const t of ticks(a,b,4))g.append(S("line",{x1:X(t),x2:X(t),y1:2,y2:h-26,stroke:t===0?"var(--ink2)":"var(--line)"}),S("text",{x:X(t),y:h-10,"text-anchor":"middle",text:f(t,Math.abs(b-a)<4?1:0)}));
+  rows.forEach((r,i)=>{const y=14+i*24,e=S("g",{tabindex:0},S("rect",{x:0,y:y-12,width:w,height:24,fill:"transparent"}),S("text",{x:L-10,y:y+4,"text-anchor":"end",class:"k",text:r.name}),S("line",{x1:X(r.lo),x2:X(r.hi),y1:y,y2:y,stroke:r.color||"var(--s1)","stroke-width":2}),S("circle",{cx:X(r.v),cy:y,r:4.5,fill:r.color||"var(--s1)",stroke:"var(--card)","stroke-width":2}),S("text",{x:w-R+8,y:y+4,class:"k",text:sg(r.v,o.d??1)}));g.append(hot(e,()=>[[r.name,sg(r.v,2)],["95% интервал",f(r.lo,2)+" … "+f(r.hi,2)],...(r.tip||[])]))});return g});
+const bars=(h,vals,o)=>plot(h,(w)=>{const L=40,B=24,T=8,g=S("svg",{viewBox:`0 0 ${w} ${h}`,height:h,role:"img","aria-label":o.label}),m=Math.max(...vals)||1,bw=(w-L-6)/vals.length;for(const t of ticks(0,m,3)){const y=T+(1-t/m)*(h-T-B);g.append(S("line",{x1:L,x2:w-6,y1:y,y2:y,stroke:"var(--line)"}),S("text",{x:L-6,y:y+4,"text-anchor":"end",text:pc(t,0)}))}
+  vals.forEach((v,i)=>{const q=(h-T-B)*v/m,x=L+i*bw,ww=Math.min(24,bw-2),k=Math.min(4,q);const e=S("g",{tabindex:0},S("rect",{x,y:T,width:bw,height:h-T-B,fill:"transparent"}),S("path",{d:`M${x+(bw-ww)/2} ${h-B}v${-(q-k)}q0 ${-k} ${k} ${-k}h${ww-2*k}q${k} 0 ${k} ${k}v${q-k}z`,fill:"var(--s1)"}));if(i%o.every===0)e.append(S("text",{x:x+bw/2,y:h-8,"text-anchor":"middle",text:o.name(i)}));g.append(hot(e,()=>[[o.full(i),pc(v)]]))});return g});
+const shade=(v,m)=>`background:rgba(var(--heat),${Math.max(0,Math.min(1,v/m)).toFixed(3)});color:var(--ink)`;
+const matrix=(m,rows,cols)=>{const s=m.map(r=>r.reduce((a,b)=>a+b,0)||1);return $("div",{class:"scroll"},$("table",{},$("thead",{},$("tr",{},$("th",{text:""}),...cols.map(c=>$("th",{text:c,style:"text-align:center"})))),$("tbody",{},...m.map((r,i)=>$("tr",{},$("th",{text:rows[i]}),...r.map((v,j)=>hot($("td",{class:"h",tabindex:0,style:shade(v/s[i],1),text:pc(v/s[i],0)}),()=>[[rows[i]+" → "+cols[j],pc(v/s[i])],["Свечей",big(v)]])))))))};
+const TABS=[];
+const tab=(id,name,make)=>TABS.push({id,name,make});
+const status=s=>$("span",{class:{"да":"yes","нет":"no"}[s]||"weak",text:{"да":"✓ да","нет":"✕ нет","слабо":"~ слабо"}[s]||"– "+s});
+
+tab("sum","Итоги",r=>{const N=D.notes,o=D.strategy.oos,p=o.portfolio["fading_exit|both"];
+  r.append($("p",{text:N.answer}),$("div",{class:"tiles"},...[[f(p.sharpe),"Sharpe стратегии на OOS, 03.01.2025 – 15.12.2026, без издержек"],[f(o.portfolio["breakout|both"].sharpe),"Sharpe обычного пробоя за тот же период"],[pc(p.drawdown,0),"наибольшая просадка портфеля на OOS"],[f(D.journal/1e6,1)+" млн","записей об испытаниях в журнале"]].map(([a,b])=>$("div",{class:"card tile"},$("b",{text:a}),$("span",{text:b})))));
+  r.append($("h2",{text:"Прямой ответ по таймфреймам и горизонтам"}),$("p",{class:"sub",text:N.answers_note}));
+  const head=["ТФ",...N.answers_columns];r.append($("div",{class:"card scroll"},$("table",{},$("thead",{},$("tr",{},...head.map(h=>$("th",{text:h})))),$("tbody",{},...N.answers.map(a=>$("tr",{},$("th",{text:a.tf}),...a.cells.map(([s,t])=>$("td",{},status(s),$("div",{class:"sub",text:t})))))))));
+  r.append($("h2",{text:"Находки"}),$("div",{class:"grid"},...N.findings.map(x=>card(x.title,x.status,$("dl",{},...x.facts.flatMap(([a,b])=>[$("dt",{text:a}),$("dd",{text:b})]))))));
+  r.append($("h2",{text:"Жизненный цикл тренда и флета"}),$("ul",{},...N.life.map(t=>$("li",{text:t}))))});
+
+const st={asset:"Si",tf:"H1",goal:"now_20",bars:"200"};
+tab("reg","Режимы",r=>{const body=$("div");const go=()=>{body.replaceChildren();regimes(body);flush()};
+  const goals=[["now_20","Режим сейчас (20 свечей вокруг)"],...[1,2,3,5,10,20,50,100].map(h=>["next_"+h,`Следующие ${h} свеч${h===1?"а":h<5?"и":"ей"}`])];
+  r.append($("p",{text:D.notes.model}),$("div",{class:"row"},pick("Рынок",D.assets.map(a=>[a,a]),st.asset,v=>{st.asset=v;go()}),pick("Таймфрейм",D.frames.map(a=>[a,a]),st.tf,v=>{st.tf=v;go()}),pick("Что оцениваем",goals,st.goal,v=>{st.goal=v;go()}),pick("Показать свечей",[["100","100"],["200","200"],["600","600"]],st.bars,v=>{st.bars=v;go()})),body);regimes(body)});
+const when=(m,tf)=>{const d=new Date(m*6e4+108e5),z=x=>String(x).padStart(2,"0");return z(d.getUTCDate())+"."+z(d.getUTCMonth()+1)+"."+d.getUTCFullYear()+(tf==="D1"?"":" "+z(d.getUTCHours())+":"+z(d.getUTCMinutes()))};
+function regimes(r){const R=D.regimes[`real|${st.asset}|${st.tf}`],N=D.regimes[`strict1|${st.asset}|${st.tf}`],G=R.goals[st.goal],T=R.tail;
+  if(!G){r.append(card("Нет оценки","",$("p",{text:"На этом таймфрейме горизонт длиннее календарного блока проверки, поэтому он не оценивался."})));return}
+  const n=Math.min(+st.bars,T.index.length),a=T.index.length-n,cut=x=>x.slice(a),idx=cut(T.index),P=cut(T[st.goal]),Y=cut(T[st.goal+"_true"]),sm=cut(T.stamp),str=cut(T.strength),age=cut(T.age),past=cut(T.state);
+  const call=P.map(p=>{if(!p||p[0]===null)return 3;const s=[...p].sort((x,y)=>y-x);return s[0]-s[1]<D.margin?3:p.indexOf(s[0])});
+  const last=P.length-1,lp=P[last];
+  r.append($("div",{class:"tiles"},...[[lp?pc(lp[2],0):"–","P(вверх) на последней свече IS"],[lp?pc(lp[1],0):"–","P(флет)"],[lp?pc(lp[0],0):"–","P(вниз)"],[REG[call[last]],`ответ модели; прошлые 20 свечей: ${(REG[past[last]]||"нет данных").toLowerCase()}, сила ${f(str[last],1)} σ, возраст ${age[last]} свечей`]].map(([x,y])=>$("div",{class:"card tile"},$("b",{text:x}),$("span",{text:y})))));
+  const seg=x=>{const o=[];let s=0;for(let i=1;i<=x.length;i++)if(i===x.length||x[i]!==x[s]){o.push([s,i,x[s]]);s=i}return o};
+  const c=card(`Шкала режимов: ${st.asset}, ${st.tf}`,`${when(sm[0],st.tf)} – ${when(sm[last],st.tf)}. Цена показана индексом: первая из последних ${T.index.length} свечей = 100. Эталон смотрит в будущее, модель – только в прошлое.`,legend(REG.map((x,i)=>[i===3?"Не знаю / нет данных":x,RC[i]])),plot(330,(w,h)=>{const L=74,Rr=8,g=S("svg",{viewBox:`0 0 ${w} ${h}`,height:h,role:"img","aria-label":"Цена, эталон и прогноз"}),bw=(w-L-Rr)/n,X=i=>L+i*bw;const lo=Math.min(...idx),hi=Math.max(...idx),Yp=v=>10+(hi-v)/(hi-lo||1)*150;
+    for(const t of ticks(lo,hi,4))g.append(S("line",{x1:L,x2:w-Rr,y1:Yp(t),y2:Yp(t),stroke:"var(--line)"}),S("text",{x:L-8,y:Yp(t)+4,"text-anchor":"end",text:f(t,hi-lo<3?1:0)}));
+    g.append(S("path",{d:idx.map((v,i)=>(i?"L":"M")+(X(i)+bw/2).toFixed(1)+" "+Yp(v).toFixed(1)).join(""),fill:"none",stroke:"var(--ink)","stroke-width":1.6,"stroke-linejoin":"round"}));
+    [["Эталон",Y.map(v=>v<0?3:v),176],["Модель",call,204]].forEach(([t,x,y])=>{g.append(S("text",{x:L-8,y:y+15,"text-anchor":"end",class:"k",text:t}));for(const[s,e,v]of seg(x))g.append(S("rect",{x:X(s),y,width:Math.max(.5,(e-s)*bw),height:22,fill:RC[v]}))});
+    g.append(S("text",{x:L-8,y:262,"text-anchor":"end",class:"k",text:"Вероятн."}));const y0=236,H=64;P.forEach((p,i)=>{if(!p||p[0]===null)return;let y=y0;for(const k of[2,1,0]){g.append(S("rect",{x:X(i),y,width:bw+.3,height:p[k]*H,fill:RC[k]}));y+=p[k]*H}});
+    for(let i=0;i<n;i+=Math.max(1,Math.ceil(n/Math.max(2,Math.floor(w/150)))))g.append(S("text",{x:X(i),y:h-8,text:when(sm[i],"D1")}));
+    const v=S("line",{y1:6,y2:300,stroke:"var(--ink)",visibility:"hidden"}),hit=S("rect",{x:L,y:0,width:w-L-Rr,height:h,fill:"transparent"});g.append(v,hit);hit.addEventListener("pointermove",ev=>{const b=g.getBoundingClientRect(),i=Math.max(0,Math.min(n-1,Math.floor(((ev.clientX-b.left)*w/b.width-L)/bw)));v.setAttribute("x1",X(i)+bw/2);v.setAttribute("x2",X(i)+bw/2);v.setAttribute("visibility","visible");const p=P[i]||[];show(ev,[[when(sm[i],st.tf),"индекс "+f(idx[i],1)],["Эталон",Y[i]<0?"нет данных":REG[Y[i]]],["Модель",REG[call[i]]],["P(вверх)",pc(p[2],0)],["P(флет)",pc(p[1],0)],["P(вниз)",pc(p[0],0)],["Сила, σ",f(str[i],1)],["Возраст, свечей",String(age[i])]])});hit.addEventListener("pointerleave",()=>{hide();v.setAttribute("visibility","hidden")});return g}));
+  r.append(c);
+  const lose=G.loss.model-G.loss[G.best];if(lose>0)c.prepend($("p",{class:"no",text:`✕ Здесь модель хуже простых частот на ${f(1e3*lose,0)} тысячных log loss. Пользоваться её вероятностями не стоит.`}));
+  const g1=$("div",{class:"grid",style:"margin-top:14px"});r.append(g1);
+  g1.append(card("Матрица ошибок",`Строка – эталон, столбец – ответ модели. Все тестовые годы, ${big(G.n)} свечей.`,matrix(G.confusion,REG.slice(0,3),REG),$("p",{class:"sub",text:`Модель отвечает на ${pc(G.answered,0)} свечей и права в ${pc(G.accuracy,0)} ответов. Средняя точность по классам ${pc(G.balanced,0)}, на перемешанных барах ${pc(N.goals[st.goal]?.balanced,0)}, случайный уровень 33%.`})));
+  g1.append(card("Матрица переходов",st.goal==="now_20"?"Строка – прошлые 10 свечей, столбец – эталон вокруг свечи.":"Строка – прошлое окно той же длины, столбец – следующее.",matrix(G.transitions,REG.slice(0,3),REG.slice(0,3))));
+  const cal=[2,1,0].map(k=>({name:REG[k],color:RC[k],n:G.bins[k].filter(b=>b[0]>=100),}));
+  g1.append(card("Калибровка вероятностей",`Чем ближе к пунктиру, тем честнее вероятность. Средняя ошибка ${pc(G.calibration_error)}, Brier ${f(G.brier,3)}.`,legend(cal.map(q=>[q.name,q.color,1])),lines(250,{label:"Калибровка",series:cal.map(q=>({name:q.name,color:q.color,x:q.n.map(b=>+b[1].toFixed(3)),y:q.n.map(b=>b[2]),k:q.n})),x0:0,x1:1,y0:0,y1:1,right:20,diag:true,dots:true,xt:[0,.2,.4,.6,.8,1],fx:t=>pc(t,0),fy:t=>pc(t,0),xname:"Обещано",ft:(v,q,i)=>pc(v)+" из "+big(q.k[i][0])}),more("Таблица",()=>table(["Класс, обещано","На деле","Свечей"],cal.flatMap(q=>q.n.map(b=>[q.name+", "+pc(b[1]),pc(b[2]),big(b[0])]))))));
+  const hz=Object.keys(R.goals),nm=k=>k==="now_20"?"сейчас":k.slice(5)+" св.";
+  g1.append(card("Польза инструментов по горизонтам","Прирост log loss над моделью без инструментов, тысячные. Правее нуля – польза.",legend([["Реальные данные","var(--s1)"],["Перемешанные бары","var(--flat)"]]),forest(hz.flatMap(k=>[[R,"var(--s1)",""],[N,"var(--flat)"," (перем.)"]].filter(x=>x[0].goals[k]).map(([m,color,t])=>{const q=m.goals[k].tools;return{name:nm(k)+t,v:1e3*q[0],lo:1e3*q[1],hi:1e3*q[2],color}})),{label:"Польза инструментов",d:1,left:112})));
+  const now=R.goals.now_20,tot=now.delays.reduce((x,y)=>x+y,0)+now.missed;
+  g1.append(card("Задержка распознавания",`Через сколько свечей после начала тренда модель его называет. Пропущено совсем: ${pc(now.missed/tot,0)}. Переключений: ${f(now.switches,0)} на 100 свечей.`,bars(220,now.delays.slice(0,16).map((v,i)=>i===15?now.delays.slice(15).reduce((x,y)=>x+y,0)/tot:v/tot),{label:"Задержка",every:3,name:i=>i===15?"15+":String(i),full:i=>i===15?"15 свечей и позже":`${i} свечей`})));
+  for(const[k,t]of[["trend","Сколько живёт тренд"],["flat","Сколько живёт флет"]]){const x=[...Array(61).keys()];g1.append(card(t,"Доля режимов прошлого окна (20 свечей), которые длятся дольше указанного.",legend([["Реальные данные","var(--s1)",1],["Перемешанные бары","var(--s2)",1]]),lines(230,{label:t,series:[{name:"Реальные",color:"var(--s1)",x,y:R.survival[k].slice(0,61)},{name:"Перемешанные",color:"var(--s2)",x,y:N.survival[k].slice(0,61)}],y0:0,y1:1,fx:v=>f(v,0),fy:v=>pc(v,0),ft:v=>pc(v),xname:"Дольше, свечей"})))}
+}
+
+const hs={q:"size_1"};
+tab("ins","Инструменты",r=>{const box=$("div");const go=()=>{box.replaceChildren(heatmap());hide()};
+  r.append($("p",{text:D.notes.heat}),$("div",{class:"row"},pick("Вопрос",Object.entries(Q),hs.q,v=>{hs.q=v;go()})),box);go();
+  const T=D.tree,leaves=[];const walk=n=>{if(n.name){n.y=leaves.length;leaves.push(n);n.x=0;return}n.kids.forEach(walk);n.y=(n.kids[0].y+n.kids[1].y)/2;n.x=n.d};walk(T.root);
+  const own=new Set(T.own),H=D.heat.names,gone=H.filter(n=>!leaves.some(l=>l.name===n));
+  r.append($("h2",{text:"Какие инструменты повторяют друг друга"}),$("p",{text:`${big(T.features)} признаков сводятся к ${T.groups} группам. У ${H.length-T.own.length} инструментов из ${H.length} нет ни одной собственной группы: всё, что они показывают, показывает и кто-то другой. Чем левее соединяются ветви, тем сильнее сходство. Жирным – инструменты со своей группой.${gone.length?" Нет на схеме: "+gone.map(lab).join(", ")+" – почти точная копия других.":""}`}),$("div",{class:"card"},plot(leaves.length*17+34,(w,h)=>{const L=178,m=T.root.d,g=S("svg",{viewBox:`0 0 ${w} ${h}`,height:h,role:"img","aria-label":"Дендрограмма"}),X=v=>L+v/m*(w-L-10),Y=v=>12+v*17;for(const t of ticks(0,m,5))g.append(S("line",{x1:X(t),x2:X(t),y1:4,y2:h-24,stroke:"var(--line)"}),S("text",{x:X(t),y:h-8,"text-anchor":"middle",text:pc(1-t,0)}));
+    const dr=n=>{if(n.name){g.append(S("text",{x:L-8,y:Y(n.y)+4,"text-anchor":"end",class:"k","font-weight":own.has(n.name)?700:400,text:lab(n.name)}));return}const[a,b]=n.kids;const names=x=>x.name?[lab(x.name)]:x.kids.flatMap(names);const e=S("g",{},S("path",{d:`M${X(a.x)} ${Y(a.y)}H${X(n.x)}V${Y(b.y)}H${X(b.x)}`,fill:"none",stroke:"var(--s1)","stroke-width":1.6}),S("path",{d:`M${X(a.x)} ${Y(a.y)}H${X(n.x)}V${Y(b.y)}H${X(b.x)}`,fill:"none",stroke:"transparent","stroke-width":9}));const all=names(n);hot(e,()=>[["Сходство",pc(1-n.d,0)],["Инструментов",String(all.length)],["",all.slice(0,6).join(", ")+(all.length>6?"…":"")]]);g.append(e);n.kids.forEach(dr)};dr(T.root);return g})))});
+function heatmap(){const H=D.heat,q=H.questions[hs.q],A=H.series.map(s=>s[0]),F=H.series.map(s=>s[1]);const order=Object.keys(GR).flatMap(g=>D.catalogue.map((c,i)=>[c,i]).filter(x=>x[0].group===g));const box=$("div",{class:"card"});
+  box.append($("div",{class:"legend"},$("span",{},$("i",{style:"background:rgba(var(--heat),.15)"}),"слабая оценка z"),$("span",{},$("i",{style:"background:rgba(var(--heat),1)"}),"z от 10"),$("span",{text:"● прошло общую поправку на 2 млн испытаний"})));
+  const tb=$("tbody");let last="";for(const[c,i]of order){if(c.group!==last){last=c.group;tb.append($("tr",{},$("th",{text:GR[c.group],colspan:A.length+1,style:"padding-top:12px"})))}
+    tb.append($("tr",{},$("td",{text:lab(c.name),style:"white-space:nowrap;padding:2px 8px"}),...A.map((a,j)=>{const z=q.z[i][j],k=q.hits[i][j];return hot($("td",{class:"h",style:"min-width:30px;padding:2px;border-left:"+(j&&F[j]!==F[j-1]?"6px solid var(--card)":"1px solid var(--card)")+";"+(z===null?"":shade(Math.max(0,z),10)),text:k?"●":""}),()=>[[lab(c.name),a+" "+F[j]],["Лучшая оценка z",f(z,1)],["Прошло поправку",k+" вариантов"]])})))}
+  const fr=[...new Set(F)];box.append($("div",{class:"scroll"},$("table",{style:"width:auto;min-width:100%"},$("thead",{},$("tr",{},$("th",{}),...fr.map(x=>$("th",{text:x,colspan:F.filter(y=>y===x).length,style:"text-align:center"}))),$("tr",{},$("th",{}),...A.map(a=>$("th",{text:a,style:"font-size:10.5px;padding:2px;text-align:center"})))),tb)));return box}
+
+const ps={name:"narrow_range",label:"next_1_displacement",tf:"M10"};
+tab("par","Параметры",r=>{const box=$("div",{class:"grid"});const names=[...new Set(D.periods.map(p=>p.name))];
+  const go=()=>{box.replaceChildren();const now=ps.label.startsWith("now"),sel=D.periods.filter(p=>p.name===ps.name&&p.label===ps.label&&p.tf===ps.tf);for(const a of D.assets){const s=[["real","Реальные","var(--s1)"],["strict1","Перемешанные","var(--s2)"]].map(([k,n,color])=>{const q=sel.find(p=>p.asset===a&&p.run===k);return q&&{name:n,color,x:q.p,y:q.v}}).filter(Boolean);if(s.length&&s.some(q=>q.y.some(v=>v!==null)))box.append(card(a,"",lines(200,{label:a,series:s,log:true,xt:[2,5,10,20,50,100,250],fx:v=>f(v,0),fy:v=>now?pc(v,0):f(v,1),ft:v=>now?pc(v):f(v,2),xname:"Период"})))}flush()};
+  r.append($("h2",{text:"Период инструмента"}),$("p",{text:D.notes.periods}),$("div",{class:"row"},pick("Инструмент",names.map(n=>[n,lab(n)]),ps.name,v=>{ps.name=v;go()}),pick("Показатель",[["next_1_displacement","Размер движения, 1 свеча (прирост, тысячные)"],["next_3_displacement","Размер движения, 3 свечи (прирост, тысячные)"],["now_20_displacement","Режим сейчас, смещение (точность)"],["now_20_scan","Режим сейчас, trend scanning (точность)"]],ps.label,v=>{ps.label=v;go()}),pick("Таймфрейм",[["M10","M10"],["H1","H1"],["D1","D1"]],ps.tf,v=>{ps.tf=v;go()})),legend([["Реальные данные","var(--s1)",1],["Перемешанные бары","var(--s2)",1]]),box);go();
+  const G=D.strategy.grid,W=[...new Set(G.map(g=>g.window))],K=[...new Set(G.map(g=>g.falls))];
+  r.append($("h2",{text:"Поверхность стратегии: 72 варианта на IS"}),$("p",{text:D.notes.grid.replace("{pbo}",pc(D.strategy.overfitting,0))}),$("div",{class:"grid"},...[...new Set(G.map(g=>g.adx))].map(x=>card("ADX "+x,"Строка – окно Donchian, столбец – сколько свечей подряд падает ADX. Sharpe портфеля.",$("div",{class:"scroll"},$("table",{},$("thead",{},$("tr",{},$("th",{}),...K.map(k=>$("th",{text:k,style:"text-align:center"})))),$("tbody",{},...W.map(w=>$("tr",{},$("th",{text:w}),...K.map(k=>{const g=G.find(q=>q.window===w&&q.falls===k&&q.adx===x),z=w===20&&k===3&&x===14;return hot($("td",{class:"h",tabindex:0,style:shade(g.sharpe-.9,.75)+(z?";outline:2px solid var(--ink);outline-offset:-2px;font-weight:700":""),text:f(g.sharpe)}),()=>[["Sharpe",f(g.sharpe)],["Пробой с тем же окном",f(g.breakout)],["Правило",`Donchian ${w}, ADX ${x}, ${k} свечи`]])}))))))))))});
+
+tab("str","Стратегия",r=>{const T=D.strategy,o=T.oos,c=T.curve,x=c.days.map(d=>Date.parse(d)/864e5),dt=v=>when(v*1440-180,"D1"),keys=[["fading_exit","var(--s1)"],["breakout","var(--s2)"],["timed_exit","var(--s3)"]];
+  r.append($("p",{text:D.notes.strategy}),legend(keys.map(([k,q])=>[RULE[k],q,1])),$("div",{class:"grid"},card("OOS: накопленный результат",`${o.first.split("-").reverse().join(".")} – ${o.last.split("-").reverse().join(".")}, один запуск. Без плеча, реинвестирования и издержек.`,lines(290,{label:"OOS",series:keys.map(([k,color])=>({name:RULE[k],color,x,y:c[k]})),fx:v=>dt(v).slice(3),fxt:dt,fy:v=>pc(v,0),ft:v=>pc(v),xname:"Дата"})),(()=>{const i=T.inside,z=i.days.map(d=>{const[a,b]=d.split("-");return+a+(b-1)/12});return card("IS: накопленный результат по месяцам","На этом периоде правило и выбиралось, поэтому он приукрашен.",lines(290,{label:"IS",series:[{name:RULE.fading_exit,color:"var(--s1)",x:z,y:i.rule},{name:RULE.breakout,color:"var(--s2)",x:z,y:i.breakout}],fx:v=>f(v,0),fxt:v=>{const y=Math.floor(v+1e-6);return String(Math.round((v-y)*12)+1).padStart(2,"0")+"."+y},fy:v=>pc(v,0),ft:v=>pc(v),xname:"Месяц"}))})()));
+  r.append($("h2",{text:"OOS: портфель"}),$("div",{class:"card"},table(["Стратегия","Sharpe","Доход","Просадка","2025","2026"],keys.flatMap(([k])=>[["both",""],["long",", только Long"],["short",", только Short"]].map(([s,t])=>{const p=o.portfolio[k+"|"+s];return[RULE[k]+t,f(p.sharpe),pc(p.total),pc(p.drawdown),pc(p.years["2025"]),pc(p.years["2026"])]})))),$("p",{class:"sub",text:`95% интервал Sharpe основного правила: ${f(o.interval[0])} … ${f(o.interval[1])}. Преимущество над обычным пробоем: ${f(o.over_breakout[0])} … ${f(o.over_breakout[1])}. Преимущество над выходом через 14 свечей не доказано: ${f(o.over_timed[0])} … ${f(o.over_timed[1])}.`}));
+  r.append($("h2",{text:"OOS: по рынкам, основное правило"}),$("div",{class:"card"},table(["Рынок","Sharpe","Доход","Просадка","Сделок","На сделку, б.п.","Тиков на сделку","Profit factor","MAE, б.п.","MFE, б.п."],Object.entries(o.markets.fading_exit).map(([a,m])=>[a,f(m.sharpe),pc(m.total),pc(m.drawdown),big(m.trades),f(m.trade_bps,1),f(D.notes.ticks[a],0),f(m.profit_factor),f(m.mae_bps,0),f(m.mfe_bps,0)]))));
+  r.append($("h2",{text:"Все проверенные правила, IS"}),$("p",{class:"sub",text:"Sharpe без издержек, Long и Short вместе. ● – прошло общую поправку на 480 проверок."}));
+  const R=T.rules.filter(q=>q.side==="both"),fr=["M5","M15","H1","H4"],as=D.assets;r.append($("div",{class:"card scroll"},$("table",{},$("thead",{},$("tr",{},$("th",{}),...fr.map(t=>$("th",{text:t,colspan:as.length,style:"text-align:center"}))),$("tr",{},$("th",{}),...fr.flatMap(()=>as.map(a=>$("th",{text:a,style:"text-align:center"}))))),$("tbody",{},...[...new Set(R.map(q=>q.rule))].map(u=>$("tr",{},$("th",{text:RULE[u],style:"min-width:170px"}),...fr.flatMap(t=>as.map(a=>{const q=R.find(z=>z.rule===u&&z.tf===t&&z.asset===a),v=q.sharpe;return hot($("td",{class:"h",tabindex:0,style:`min-width:46px;padding:5px 3px;font-size:12px;background:color-mix(in srgb,${v<0?"var(--down)":"var(--up)"} ${Math.min(75,Math.abs(v)*38).toFixed(0)}%,var(--card))`,text:f(v,1)+(q.p_adjusted<=.05?" ●":"")}),()=>[[RULE[u],a+" "+t],["Sharpe",f(v)],["Сделок",big(q.trades)],["На сделку, б.п.",f(q.trade_bps,1)],["Просадка",pc(q.drawdown,0)]])}))))))));
+  r.append($("h2",{text:"IS по годам, портфель"}),$("div",{class:"card"},table(["Год","С выходом по ADX","Обычный пробой"],Object.entries(T.years).map(([y,v])=>[y,pc(v[0]),pc(v[1])]))))});
+
+const TIER={A:"A. Подтверждено на OOS в составе торгового правила",B:"B. Слабая польза на M10, несколько рынков",C:"C. Только M1 или один рынок",D:"D. Прогнозной пользы не найдено"};
+function rate(c){const q=c.questions,ahead=["size_1","size_2_5","size_10","side_1","side_2_5","side_10"],use=D.notes.economy[c.name];
+  const m10=Math.max(...ahead.slice(0,2).map(k=>q[k].by_frame.M10||0)),any=ahead.filter(k=>q[k].found),mk=Math.max(0,...ahead.map(k=>q[k].markets)),best=(any.length?any:ahead).reduce((a,b)=>q[b].z>q[a].z?b:a),b=q[best];
+  const tier=use&&use.oos?"A":m10>=2?"B":any.length?"C":"D",fr=[...new Set(any.flatMap(k=>q[k].frames))].sort((a,b)=>D.frames.indexOf(b)-D.frames.indexOf(a)).reverse();
+  return{name:lab(c.name),id:c.name,group:GR[c.group],tier,found:ahead.reduce((a,k)=>a+q[k].found,0),markets:mk,frames:fr.join(", ")||"–",z:b.z,gain:b.gain,ci:b.low===undefined?"–":`${f(b.low)} … ${f(b.high)}`,where:`${b.asset} ${b.tf}, ${Q[best].toLowerCase()}, период ${b.period}`,n:b.n,years:b.years||"–",now:q.now.found,use:use?use.text:"отдельно не проверялось",risk:tier==="A"?"средний":tier==="B"?"средний":tier==="C"?"высокий":"–",fit:{A:"выход из сделки",B:"оценка размера движения",C:"не для торговли",D:"описание рынка"}[tier]}}
+const cs={k:"tier",up:true,t:"",g:""};
+tab("cat","Каталог и рейтинг",r=>{const all=D.catalogue.map(rate),box=$("div",{class:"card scroll"});const cols=[["name","Инструмент"],["group","Группа"],["tier","Рейтинг"],["found","Надёжность: прошло поправку",1],["markets","Универсальность: рынков",1],["frames","ТФ"],["gain","Сила: прирост, тысячные",1],["ci","95% интервал",1],["years","Стабильность: лет в плюсе",1],["where","Где сильнее всего"],["n","Свечей",1],["use","Экономический эффект"],["fit","Применимость"],["risk","Риск переобучения"]];
+  const rows=()=>all.filter(x=>(!cs.g||x.tier===cs.g)&&(x.name+x.id+x.group).toLowerCase().includes(cs.t.toLowerCase())).sort((a,b)=>{const u=a[cs.k],v=b[cs.k],s=typeof u==="number"?u-v:String(u).localeCompare(String(v),"ru");return(cs.up?s:-s)||b.markets-a.markets||b.found-a.found});
+  const go=()=>box.replaceChildren($("table",{},$("thead",{},$("tr",{},...cols.map(([k,n,num])=>$("th",{text:n,"data-k":k,tabindex:0,style:num?"white-space:normal;text-align:right;min-width:96px":null,"aria-sort":cs.k===k?(cs.up?"ascending":"descending"):null,onclick:()=>{cs.up=cs.k===k?!cs.up:!num;cs.k=k;go()},onkeydown:e=>{if(e.key==="Enter")e.target.click()}})))),$("tbody",{},...rows().map(x=>$("tr",{},...cols.map(([k,,num])=>$("td",{class:num?"n":null,style:{where:"min-width:190px",use:"min-width:290px",name:"min-width:130px;font-weight:600",frames:"white-space:nowrap",fit:"min-width:140px"}[k],text:k==="gain"?f(x[k]):k==="n"||k==="found"?big(x[k]):x[k]})))))));
+  const csv=()=>{const e=v=>'"'+String(v).replace(/"/g,'""')+'"',t="\ufeff"+[cols.map(c=>e(c[1])).join(";"),...rows().map(x=>cols.map(c=>e(typeof x[c[0]]==="number"?String(x[c[0]]).replace(".",","):x[c[0]])).join(";"))].join("\r\n"),u=URL.createObjectURL(new Blob([t],{type:"text/csv"}));$("a",{href:u,download:"katalog.csv"}).click();setTimeout(()=>URL.revokeObjectURL(u),2e3)};
+  r.append($("p",{text:D.notes.catalogue}),$("div",{class:"tiles"},...Object.entries(TIER).map(([k,t])=>$("div",{class:"card tile"},$("b",{text:all.filter(x=>x.tier===k).length}),$("span",{text:t})))),$("div",{class:"row"},$("label",{},"Поиск",$("input",{type:"search",placeholder:"Например, RSI",oninput:e=>{cs.t=e.target.value;go()}})),pick("Рейтинг",[["","Все"],...Object.entries(TIER)],cs.g,v=>{cs.g=v;go()}),$("button",{class:"act",text:"Скачать таблицу CSV",onclick:csv})),box);go();
+  r.append($("h2",{text:"Другие методы и данные"}),$("div",{class:"card scroll"},$("table",{},$("thead",{},$("tr",{},...["Метод","Что проверено","Результат"].map(t=>$("th",{text:t})))),$("tbody",{},...D.notes.methods.map(m=>$("tr",{},...m.map(t=>$("td",{text:t}))))))))});
+
+tab("met","Методика и ограничения",r=>{for(const[t,x]of D.notes.method)r.append($("h2",{text:t}),$("ul",{},...x.map(q=>$("li",{text:q}))))});
+
+document.getElementById("lead").textContent=D.notes.lead;
+const main=document.getElementById("main"),bar=document.getElementById("tabs"),made={};
+const open=id=>{for(const t of TABS){const on=t.id===id;t.b.setAttribute("aria-selected",on);if(on&&!made[id]){made[id]=$("section",{role:"tabpanel",id:"p-"+id,"aria-label":t.name});main.append(made[id]);t.make(made[id])}if(made[t.id])made[t.id].hidden=!on}hide();flush()};
+for(const t of TABS){t.b=$("button",{role:"tab",text:t.name,"aria-controls":"p-"+t.id,onclick:()=>{history.replaceState(null,"","#"+t.id);open(t.id)}});bar.append(t.b)}
+open(TABS.some(t=>"#"+t.id===location.hash)?location.hash.slice(1):"sum");
+let timer;addEventListener("resize",()=>{clearTimeout(timer);timer=setTimeout(flush,120)});
+</script>
+</body>
+</html>

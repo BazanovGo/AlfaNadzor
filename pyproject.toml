@@ -27,6 +27,9 @@ dev = ["pytest>=8", "hypothesis>=6", "mypy>=1.15", "types-PyYAML", "ruff>=0.11"]
 fw = "fw.cli:main"
 alfanadzor = "fw.cli:main"
 
+[tool.setuptools.package-data]
+"fw.regimes" = ["*.html"]
+
 [tool.setuptools.packages.find]
 where = ["src"]
 

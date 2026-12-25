@@ -21,8 +21,8 @@ def boundary(days: list[str], profile: Profile) -> str:
     if len(days) < 2:
         raise ValueError("Недостаточно торговых дней")
     cutoff = profile.oos_from.isoformat()
-    if days[0] >= cutoff or (profile.short_history_days and len(days) < profile.short_history_days):
-        return days[max(1, int(len(days) * profile.short_is_fraction))]
+    if days[1] >= cutoff:
+        raise ValueError("Нет истории IS до границы OOS")
     if days[-1] < cutoff:
         raise ValueError("Нет периода OOS")
     return cutoff
@@ -138,7 +138,7 @@ def run() -> int:
     out = ROOT / "point_controls"
     out.mkdir(exist_ok=True, parents=True)
     rows = []
-    for ticker in profile.assets:
+    for ticker in profile.research_assets:
         folder = ROOT / ticker
         days = sorted(
             pd.read_parquet(folder / "M5.parquet", columns=["tradedate"]).tradedate.unique()
