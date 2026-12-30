@@ -114,3 +114,54 @@ def test_reach_of_price_is_bounded() -> None:
         limit = np.sqrt((1 - w0) / w0)
         assert np.nanmax(np.abs(z)) <= limit * (1 + 1e-9)
         assert np.nanmax(np.abs(z)) > 0.9 * limit
+
+
+def test_trades_match_a_plain_loop() -> None:
+    """Входы, выходы, издержки и переход контракта против пошагового счёта."""
+    pytest.importorskip("talib")
+    import bb_trade as T
+    from psar_research import Asset
+
+    x, volume = sample()
+    n = len(x)
+    index = pd.date_range("2020-01-01", periods=n, freq="4h", tz="Europe/Moscow")
+    b = pd.DataFrame({"open": np.append(x[0], x[:-1]), "close": x, "volume": volume}, index=index)
+    b["high"], b["low"] = b[["open", "close"]].max(axis=1) + 0.1, b[["open", "close"]].min(axis=1)
+    b["roll"] = np.arange(n) % 200 == 199
+    b["old_open"] = np.where(b.roll, b.open + 1.5, b.open)
+    b["secid"] = b.roll.cumsum().astype(str)
+    factor = (b.old_open / b.open).where(b.roll, 1.0).cumprod()
+    for c in ("open", "high", "low", "close"):
+        b["s_" + c] = b[c] * factor
+    a, hold, step = Asset(b, 0.5), 10, 0.5
+    signal = np.random.default_rng(3).choice([0, 0, 0, 1, -1], n)
+    at = T.entries(signal, hold)
+    assert (np.diff(at) >= hold).all()
+    gross, paid, daily = T.fills(a, at, signal[at], hold)
+    opens, old = b.open.to_numpy(), b.old_open.to_numpy()
+    for t, g, p in zip(at, gross, paid, strict=True):
+        total, cost, price = 0.0, 2, opens[t + 1]
+        for i in range(t + 2, t + 2 + hold):
+            last = i == t + 1 + hold
+            if b.roll.iloc[i]:
+                total += old[i] - price
+                price = opens[i]
+                cost += 0 if last else 2
+            else:
+                total += opens[i] - price
+                price = opens[i]
+            if last:
+                break
+        assert g == pytest.approx(signal[t] * total / step)
+        assert p == cost
+    assert (daily * a.scale).sum() == pytest.approx((gross - paid).sum())
+
+
+def test_third_close_uses_only_the_past() -> None:
+    pytest.importorskip("talib")
+    import bb_trade as T
+
+    z = np.array([0, 2.1, 2.2, 2.3, 2.4, 0, -2, -2.5, -3, -3, 1])
+    assert T.third(z).tolist() == [0, 0, 0, 1, 0, 0, 0, 0, -1, 0, 0]
+    for stop in range(3, len(z)):
+        assert (T.third(z[:stop]) == T.third(z)[:stop]).all()
