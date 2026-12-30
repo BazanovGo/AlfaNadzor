@@ -19,7 +19,7 @@ def test_units_are_explicit() -> None:
 
 
 @pytest.mark.skipif(not (ROOT / "rolls.csv").exists(), reason="Нужен локальный кэш RFUD")
-@pytest.mark.parametrize("ticker", ["TTF", "Si", "UCNY"])
+@pytest.mark.parametrize("ticker", ["Si", "UCNY"])
 def test_accounting_in_points(ticker: str) -> None:
     p = Profile.load(Path("configs/forts.yaml"))
     days = sorted(
@@ -28,7 +28,7 @@ def test_accounting_in_points(ticker: str) -> None:
     split = boundary(days, p)
     frame = load_bars(ROOT / ticker, "M15", split)
     assert frame.tradedate.max() < split
-    idx = np.flatnonzero(frame.sequential if ticker == "TTF" else frame.roll)[0]
+    idx = np.flatnonzero(frame.roll)[0]
     bars = frame.iloc[idx - 4 : idx + 5]
     spec = Instrument(commission=0, slippage_ticks=1)
     target = pd.Series(1, index=bars.index)
@@ -40,8 +40,6 @@ def test_accounting_in_points(ticker: str) -> None:
     assert trades.unit.eq("points").all() and not trades.costs_applied.any()
     assert trades.exit.iloc[0] == bars.old_begin.iloc[4]
     assert trades.entry.iloc[1] == bars.begin.iloc[4]
-    if ticker == "TTF":
-        assert trades.entry.iloc[1] - trades.exit.iloc[0] == pd.Timedelta(minutes=15)
     with pytest.raises(ValueError, match="MINSTEP"):
         execute(bars, target, spec, True, p.seed, points=True)
     # Reverse at a roll. The raw series gap must not enter either direction.

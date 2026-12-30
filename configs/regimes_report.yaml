@@ -1,0 +1,10 @@
+# Итоговый отчёт: только чтение готовых результатов этапов, новых испытаний нет.
+model: configs/regimes_model.yaml
+economy: configs/regimes_economy.yaml
+exit_grid: configs/regimes_exit_grid.yaml
+oos: configs/regimes_oos.yaml
+inputs: data/regimes/report/inputs   # локальные сетки периодов и выводы (notes.json), в Git не входят
+output: data/regimes/report
+splits: 10                           # частей истории для PBO
+draws: 5000
+seed: 20261216

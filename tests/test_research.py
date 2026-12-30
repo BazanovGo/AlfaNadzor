@@ -12,6 +12,7 @@ import pytest
 
 from fw.cli import dispatch, parser
 from fw.controls.points import ROOT
+from fw.data.forts import Profile
 from fw.research.patterns import positions, scan, vince_z
 from fw.research.runner import cap
 
@@ -21,8 +22,9 @@ from fw.research.runner import cap
 )
 def test_real_point_diagnostics() -> None:
     report = json.loads((ROOT / "point_controls/deep.json").read_text(encoding="utf-8"))
+    p = Profile.load(Path("configs/forts.yaml"))
     assert report["sample"] == "IS" and not report["validated_for_strategy"]
-    assert len(report["runs"]) == 32
+    assert len(report["runs"]) == len(p.research_assets) * len(p.timeframes)
     for row in report["runs"].values():
         assert row["last"] < row["cutoff"]
         assert len(row["nested_pnl_ridge"]) == 3

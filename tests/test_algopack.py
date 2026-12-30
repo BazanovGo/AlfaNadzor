@@ -12,7 +12,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from fw.backtest import execute
-from fw.controls import controls
+from fw.controls import controls, statistical_checks
 from fw.core import Query
 from fw.core.config import Instrument
 from fw.core.statistics import adjusted
@@ -71,6 +71,15 @@ def test_trade_at_next_open(sample: tuple, i: int, side: int) -> None:
     sig = pd.Series(0, index=bars.index)
     sig.iloc[i] = side
     spec = Instrument(commission=0, slippage_ticks=1)
+    if bars.minstep.isna().all():
+        # ISS has no archived tick size: points before costs work, RUB must stay closed.
+        gross, orders = execute(bars, sig, spec, False, seed, points=True)
+        assert orders.entry.iloc[0] == bars.begin.iloc[i + 1]
+        assert gross.iloc[: i + 1].eq(0).all()
+        for charge in (False, True):
+            with pytest.raises(ValueError, match="спецификации"):
+                execute(bars, sig, spec, charge, seed)
+        return
     gross, orders = execute(bars, sig, spec, False, seed)
     net, _ = execute(bars, sig, spec, True, seed)
     assert orders.entry.iloc[0] == bars.begin.iloc[i + 1]
@@ -99,3 +108,13 @@ def test_no_future(sample: tuple, n: int) -> None:
 def test_controls(sample: tuple) -> None:
     q, _, raw, seed = sample
     assert controls(q, raw, seed)["passed"]
+
+
+def test_control_alarm_counts_the_series_checked_together(sample: tuple) -> None:
+    q, _, raw, seed = sample
+    ticker = q.tickers[0]
+    close = continuous(q, raw, ticker).signal_close
+    one, many = (statistical_checks(close, ticker, seed, False, n) for n in (1, 42))
+    assert many["null_test"]["p_adjusted"] >= one["null_test"]["p_adjusted"]
+    # The sensitivity test is not weakened.
+    assert many["effect_test"] == one["effect_test"]

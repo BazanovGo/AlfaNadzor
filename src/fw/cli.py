@@ -194,7 +194,7 @@ def run_controls(quick: bool, config: Path | None) -> int:
         ]
     passed = True
     for q, boundary, seed in items:
-        status = controls(q, read(q, before=boundary), seed, quick)
+        status = controls(q, read(q, before=boundary), seed, quick, len(items))
         print(json.dumps(status, ensure_ascii=False))
         passed &= status["passed"]
     return int(not passed)
