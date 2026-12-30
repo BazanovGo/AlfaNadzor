@@ -69,9 +69,10 @@ def trade(signal, hold, stop, atr, unit, o, h, low, move, roll, code, days, cost
 class Desk:
     """Инструменты одного таймфрейма, готовые к быстрому счёту."""
 
-    def __init__(self, frame: str):
-        self.assets = {n: Asset(b, STEP[n]) for n, b in bars(frame).items()}
-        self.x = {n: b.s_close.to_numpy(float) for n, b in bars(frame).items()}
+    def __init__(self, frame: str, data: dict[str, pd.DataFrame] | None = None):
+        data = bars(frame) if data is None else data
+        self.assets = {n: Asset(b, STEP[n]) for n, b in data.items()}
+        self.x = {n: b.s_close.to_numpy(float) for n, b in data.items()}
         self.args, self.risk, at = {}, {}, {}
         for n, a in self.assets.items():
             unit = a.o / a.b.open.to_numpy(float) * STEP[n]

@@ -23,7 +23,7 @@ ASSETS = ["BR", "NG", "GOLD", "Si", "MXI"]
 CUT = pd.Timestamp("2024-01-01", tz="Europe/Moscow")
 
 
-def make(asset: str) -> dict[str, pd.DataFrame]:
+def make(asset: str, end: pd.Timestamp = CUT) -> dict[str, pd.DataFrame]:
     raw = minutes(RAW, asset)
     out = {}
     for name, frame in FRAMES.items():
@@ -33,7 +33,7 @@ def make(asset: str) -> dict[str, pd.DataFrame]:
         b["volume"] = size.reindex(key).to_numpy(float)
         # Отложенный период отрезан сразу. Поправка склейки копится от прошлого к будущему,
         # поэтому на барах до границы она от данных после границы не зависит.
-        out[name] = b[b.index < CUT]
+        out[name] = b[b.index < end]
     return out
 
 

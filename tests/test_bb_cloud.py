@@ -214,3 +214,14 @@ def test_neighbours_are_averaged_inside_the_grid() -> None:
     cube, near = v.reshape(G.SHAPE), G.around(v).reshape(G.SHAPE)
     assert near[5, 5, 2] == pytest.approx(cube[4:7, 4:7, 1:4].mean())
     assert near[0, 0, 0] == pytest.approx(cube[:2, :2, :2].mean())
+
+
+def test_weekend_result_moves_to_monday() -> None:
+    pytest.importorskip("talib")
+    from bb_oos import weekdays
+
+    x = pd.Series(np.arange(1.0, 11), index=pd.date_range("2025-03-05", periods=10))
+    got = weekdays(x)
+    assert got.index.dayofweek.max() == 4
+    assert got["2025-03-10"] == 4 + 5 + 6
+    assert got.sum() == x.sum()
