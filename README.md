@@ -74,6 +74,8 @@ YouTube — https://www.youtube.com/@immortalventure
 | Нужен для стопа и размера позиции | Покупка ниже 30 и продажа выше 70 убыточны до издержек | Простая средняя без SAR почти не хуже | Название средней почти не важно, важна её гладкость |
 | 📓 [Полный отчёт ATR](ATR/ATR_report.ipynb) | 📓 [Полный отчёт RSI](RSI/RSI_report.ipynb) | 📓 [Полный отчёт PSAR](PSAR/PSAR_report.ipynb) · [SAR по тренду на H4](PSAR/PSAR_H4_report.ipynb) · [SMA(200) без SAR](PSAR/SMA_H4_report.ipynb) | 📓 [Отчёт BB Cloud](BB%20Cloud/BB_Cloud_report.ipynb) · [первый бэктест](BB%20Cloud/BB_Trade_report.ipynb) |
 
+**[Рыночные режимы: 73 инструмента и пробойная стратегия](REGIMES/README.md).** Пять фьючерсов. Направление индикаторы почти не предсказывают; пробой с ранним выходом по ADX на OOS лучше обычного пробоя, издержки не учтены. 📓 [Отчёт](REGIMES/REGIMES_report.ipynb) · [стратегия](REGIMES/REGIMES_strategy.ipynb) · [все результаты](REGIMES/REGIMES_results.ipynb)
+
 ## [Публикации и разбор сделок в Jupyter](notebooks/README.md)
 
 Установите `python -m pip install -e ".[jupyter,agent]"` и запускайте команды из корня проекта.
