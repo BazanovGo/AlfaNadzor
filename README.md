@@ -67,12 +67,12 @@ YouTube — https://www.youtube.com/@immortalventure
 
 Восемь фьючерсов MOEX, 2015–2026. Выводы простыми словами, графики, применение и методология.
 
-| [ATR](ATR/README.md) | [RSI](RSI/README.md) | [PSAR](PSAR/README.md) |
-|---|---|---|
-| Знает, насколько далеко пойдёт цена, но не куда | Показывает силу тренда, а не близкий разворот | Помогает войти по тренду, если свеча крупная |
-| [![ATR: размер и сторона движения](ATR/charts/hero.png)](ATR/README.md) | [![RSI: классика и обратное правило](RSI/charts/01_hero.png)](RSI/README.md) | [![PSAR: классика и вход по тренду](PSAR/charts/01_hero.png)](PSAR/README.md) |
-| Нужен для стопа и размера позиции | Покупка ниже 30 и продажа выше 70 убыточны до издержек | Простая средняя без SAR почти не хуже |
-| 📓 [Полный отчёт ATR](ATR/ATR_report.ipynb) | 📓 [Полный отчёт RSI](RSI/RSI_report.ipynb) | 📓 [Полный отчёт PSAR](PSAR/PSAR_report.ipynb) · [разбор стратегии H4](PSAR/PSAR_H4_report.ipynb) |
+| [ATR](ATR/README.md) | [RSI](RSI/README.md) | [PSAR](PSAR/README.md) | [BB Cloud](BB%20Cloud/README.md) |
+|---|---|---|---|
+| Знает, насколько далеко пойдёт цена, но не куда | Показывает силу тренда, а не близкий разворот | Помогает войти по тренду, если свеча крупная | Выход за границу чаще продолжается, чем разворачивается |
+| [![ATR: размер и сторона движения](ATR/charts/hero.png)](ATR/README.md) | [![RSI: классика и обратное правило](RSI/charts/01_hero.png)](RSI/README.md) | [![PSAR: классика и вход по тренду](PSAR/charts/01_hero.png)](PSAR/README.md) | [![BB Cloud: ход после пробоя и девять средних](BB%20Cloud/charts/hero.png)](BB%20Cloud/README.md) |
+| Нужен для стопа и размера позиции | Покупка ниже 30 и продажа выше 70 убыточны до издержек | Простая средняя без SAR почти не хуже | Название средней почти не важно, важна её гладкость |
+| 📓 [Полный отчёт ATR](ATR/ATR_report.ipynb) | 📓 [Полный отчёт RSI](RSI/RSI_report.ipynb) | 📓 [Полный отчёт PSAR](PSAR/PSAR_report.ipynb) · [SAR по тренду на H4](PSAR/PSAR_H4_report.ipynb) · [SMA(200) без SAR](PSAR/SMA_H4_report.ipynb) | 📓 [Отчёт BB Cloud](BB%20Cloud/BB_Cloud_report.ipynb) · [первый бэктест](BB%20Cloud/BB_Trade_report.ipynb) |
 
 ## [Публикации и разбор сделок в Jupyter](notebooks/README.md)
 

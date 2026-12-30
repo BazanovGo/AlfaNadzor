@@ -1,7 +1,7 @@
-"""Журнал сделок правила «SAR по тренду» на H4 и характеристики системы по Ральфу Винсу.
+"""Журналы сделок «SAR по тренду» и SMA(200) на H4 и характеристики систем по Ральфу Винсу.
 
 python PSAR/h4_trades.py — после psar_grid.py bars. Расчёт пишет в data/psar_h4,
-журналы сделок — в notebooks/PSAR_H4/trades.
+журналы сделок — в notebooks/PSAR_H4/trades и notebooks/SMA_H4/trades.
 """
 
 from typing import Any
@@ -17,18 +17,23 @@ from fw.features import _psar
 from fw.research.patterns import corr, vince_z
 
 OUT = HERE.parent / "data/psar_h4"
-PAGE = HERE.parent / "notebooks/PSAR_H4"
 TEAM = ["BR", "NG", "GOLD", "Si", "MXI"]
 WORST = 0.2
 PARTS = {"2015–2023": (2015, 2023), "2024–2026": (2024, 2026), "вся история": (2015, 2026)}
 RNG = 17
+SMA: tuple = ("sma", 0, 0, 200, 0)
+# Правило, имя файлов расчёта, папка журнала, название и раздел в README.
+SYSTEMS: dict[str, tuple[tuple, str, str, str, str]] = {
+    "SAR": (RULE, "", "PSAR_H4", "SAR по тренду", "часть-2-разбор-стратегии-sar-по-тренду-на-h4"),
+    "SMA": (SMA, "sma_", "SMA_H4", "SMA(200) без SAR", "часть-3-sma200-без-sar-нужен-ли-здесь-sar"),
+}
 
 
-def journal(name: str) -> pd.DataFrame:
+def journal(name: str, rule: tuple = RULE) -> pd.DataFrame:
     """Все сделки инструмента: фактические цены, контракты, издержки, путь цены, условия входа."""
     a = asset("H4", name)
     b, step = a.b, STEP[name]
-    gross, _, position = a.run(a.signal(RULE))
+    gross, _, position = a.run(a.signal(rule))
     change = np.flatnonzero(position != np.append(0.0, position[:-1]))
     edges = np.append(change, len(position))
     known = conditions(a)
@@ -508,12 +513,12 @@ def tests(d: pd.DataFrame, period: str) -> pd.DataFrame:
 # --- Размер позиции под допустимую просадку
 
 
-def daily(d: pd.DataFrame) -> pd.DataFrame:
+def daily(d: pd.DataFrame, rule: tuple = RULE) -> pd.DataFrame:
     """Результат каждого дня в R, вместе с открытыми сделками. Сумма равна сумме сделок."""
     out = {}
     for name in ALL:
         a, x = asset("H4", name), d[d.asset == name]
-        gross = a.run(a.signal(RULE))[0]
+        gross = a.run(a.signal(rule))[0]
         index = a.b.index
         r = np.zeros(len(index))
         begin, end = index.get_indexer(x.entry), index.get_indexer(x.exit)
@@ -527,6 +532,39 @@ def daily(d: pd.DataFrame) -> pd.DataFrame:
             raise ValueError(name)
         out[name] = s
     return pd.DataFrame(out)
+
+
+def shared() -> pd.DataFrame:
+    """Результат SMA(200) по дням: бары, когда правило с SAR тоже в рынке, и бары без него.
+
+    Прибыль до издержек, в обычных дневных колебаниях инструмента.
+    """
+    rows = []
+    for name in TEAM:
+        a = asset("H4", name)
+        sar, (gross, _, sma) = a.run(a.signal(RULE))[2], a.run(a.signal(SMA))
+        value = gross / a.scale[a.code]
+        both, alone = (sar == sma) & (sma != 0), (sar == 0) & (sma != 0)
+        rows.append(
+            pd.DataFrame(
+                {
+                    "day": a.day,
+                    "year": a.year,
+                    "asset": name,
+                    "both": np.where(both, value, 0),
+                    "both_bars": both,
+                    "alone": np.where(alone, value, 0),
+                    "alone_bars": alone,
+                }
+            )[np.isfinite(value)]
+        )
+    return pd.concat(rows)
+
+
+def blocks(n: int, draws: int = 4000, block: int = 20) -> np.ndarray:
+    start = np.random.default_rng(RNG).integers(0, n, (draws, n // block + 1))
+    at: np.ndarray = (start[:, :, None] + np.arange(block)) % n
+    return at.reshape(draws, -1)[:, :n]
 
 
 def together(days: pd.DataFrame, names: list[str]) -> pd.Series:
@@ -571,13 +609,15 @@ def split(s: pd.Series) -> tuple[pd.Series, pd.Series]:
     return s[s.index.year < 2024], s[s.index.year >= 2024]
 
 
-def journals(d: pd.DataFrame) -> None:
+def journals(d: pd.DataFrame, system: str = "SAR") -> None:
     """CSV и страница со всеми сделками каждого инструмента."""
-    folder = PAGE / "trades"
+    _, _, place, label, anchor = SYSTEMS[system]
+    folder = HERE.parent / "notebooks" / place / "trades"
+    back = f"[← К исследованию](../../../PSAR/README.md#{anchor})"
     folder.mkdir(parents=True, exist_ok=True)
     comma = lambda v, k: f"{v:.{k}f}".replace(".", ",").replace("-", "−")  # noqa: E731
     lines = [
-        "# Все сделки «SAR по тренду» на H4",
+        f"# Все сделки «{label}» на H4",
         "",
         "| Инструмент | Сделок | Первая | Последняя | Файлы |",
     ]
@@ -591,11 +631,8 @@ def journals(d: pd.DataFrame) -> None:
         for c in ("цена входа", "цена выхода"):
             t[c] = t[c].map("{:.10g}".format)
         t.round(4).to_csv(folder / f"{name}.csv", index=False, encoding="utf-8")
-        page = [f"# {name}: все сделки «SAR по тренду» на H4", ""]
-        page.append(
-            "[← К исследованию](../../../PSAR/README.md#часть-2-разбор-стратегии-sar-по-тренду-на-h4) · [CSV со всеми столбцами]("
-            + f"{name}.csv)"
-        )
+        page = [f"# {name}: все сделки «{label}» на H4", ""]
+        page.append(f"{back} · [CSV со всеми столбцами]({name}.csv)")
         page += [
             "",
             "Время московское. Цены — фактические цены контракта. R — результат, делённый на",
@@ -624,18 +661,19 @@ def journals(d: pd.DataFrame) -> None:
         )
     lines += [
         "",
-        "[← К исследованию](../../../PSAR/README.md#часть-2-разбор-стратегии-sar-по-тренду-на-h4)",
+        back,
     ]
     (folder / "README.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
-    made = pd.concat([journal(name) for name in ALL], ignore_index=True)
-    pd.to_pickle(made, OUT / "trades.pkl")
-    pd.to_pickle(daily(made), OUT / "days.pkl")
-    journals(made)
-    print(made.groupby("asset", sort=False).size().to_string())
+    for system, (rule, file, *_) in SYSTEMS.items():
+        made = pd.concat([journal(name, rule) for name in ALL], ignore_index=True)
+        pd.to_pickle(made, OUT / f"{file}trades.pkl")
+        pd.to_pickle(daily(made, rule), OUT / f"{file}days.pkl")
+        journals(made, system)
+        print(system, made.groupby("asset", sort=False).size().to_dict())
 
 
 if __name__ == "__main__":
