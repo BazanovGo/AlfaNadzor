@@ -165,3 +165,52 @@ def test_third_close_uses_only_the_past() -> None:
     assert T.third(z).tolist() == [0, 0, 0, 1, 0, 0, 0, 0, -1, 0, 0]
     for stop in range(3, len(z)):
         assert (T.third(z[:stop]) == T.third(z)[:stop]).all()
+
+
+def test_stop_matches_a_plain_loop() -> None:
+    """Стоп внутри бара, разрыв через стоп, новый вход и издержки против пошагового счёта."""
+    pytest.importorskip("talib")
+    from bb_grid import trade
+
+    rng = np.random.default_rng(4)
+    n, hold, step = 3000, 7, 0.5
+    o = 100 + rng.normal(0, 1, n).cumsum() * 0.3
+    c = o + rng.normal(0, 0.4, n)
+    h, low = np.maximum(o, c) + 0.1, np.minimum(o, c) - 0.1
+    atr, unit, roll = np.full(n, 0.6), np.full(n, step), np.arange(n) % 150 == 149
+    move = np.append(np.diff(o), 0) / step
+    signal, code = rng.choice([0, 0, 1, -1], n), np.arange(n) // 14
+    for stop, cost in [(1.0, 1.0), (2.0, 2.0)]:
+        pnl, got = trade(
+            signal, hold, stop, atr, unit, o, h, low, move, roll, code, code[-1] + 1, cost
+        )
+        want, free, gaps = [], 0, 0
+        for t in range(n - hold - 2):
+            if t < free or not signal[t]:
+                continue
+            side, price = signal[t], o[t + 1]
+            level, total, length = price - side * stop * 0.6, -2 * cost, hold
+            leave = o[t + 1 + hold]
+            for i in range(t + 1, t + 1 + hold):
+                total -= 2 * cost if i > t + 1 and roll[i] else 0
+                if side * (o[i] - level) <= 0:
+                    leave, length, gaps = o[i], i - t, gaps + 1
+                    break
+                if low[i] <= level <= h[i]:
+                    leave, length = level, i - t
+                    break
+            want.append((t, total + side * (leave - price) / step, length))
+            free = t + length
+        assert gaps > 5
+        assert np.allclose(np.array(got)[:, :3], want)
+        assert pnl.sum() == pytest.approx(sum(w[1] for w in want))
+
+
+def test_neighbours_are_averaged_inside_the_grid() -> None:
+    pytest.importorskip("talib")
+    import bb_grid as G
+
+    v = np.arange(len(G.GRID), dtype=float)
+    cube, near = v.reshape(G.SHAPE), G.around(v).reshape(G.SHAPE)
+    assert near[5, 5, 2] == pytest.approx(cube[4:7, 4:7, 1:4].mean())
+    assert near[0, 0, 0] == pytest.approx(cube[:2, :2, :2].mean())
