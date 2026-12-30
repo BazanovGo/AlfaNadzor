@@ -10,3 +10,5 @@
 
 - [PSAR_H4](PSAR_H4/trades/README.md) — журнал сделок «SAR по тренду» на H4. Разбор стратегии — в [PSAR](../PSAR/README.md)
 - [SMA_H4](SMA_H4/trades/README.md) — журнал сделок SMA(200) без SAR на H4
+- [BB_H1](BB_H1/trades/README.md) и [BB_H4](BB_H4/trades/README.md) — журналы пробоя канала SMA(100) ± 2, 2015–2023. Разбор — в [BB Cloud](../BB%20Cloud/README.md)
+- [BB_OOS](BB_OOS/trades/README.md) — то же правило со стопом 2 ATR на 2024–2026
