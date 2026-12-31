@@ -15,7 +15,6 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-import talib
 import yaml
 from numba import njit, prange
 from scipy import stats
@@ -23,17 +22,11 @@ from scipy import stats
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / x) for x in ("PSAR", "BB Cloud", "MA")]
 
-import bb_core as B  # noqa: E402
-from bb_answers import breakout  # noqa: E402
-from psar_research import STEP, Asset  # noqa: E402
-from trend_ma import pair_position  # noqa: E402
-
-from fw.regimes import economy, indicators  # noqa: E402
-
 CFG = yaml.safe_load((ROOT / "configs/vince.yaml").read_text(encoding="utf-8"))
 OUT = ROOT / "data/vince"
 CFG_END = "2026-12-31"
 TEAM: list[str] = CFG["team"]
+STEP: dict[str, float] = {k: v["step"] for k, v in CFG["contracts"].items()}
 SYSTEMS: list[str] = list(CFG["systems"])
 GROUPS = {s: [s] for s in SYSTEMS} | {"BB": ["BB_H1", "BB_H4"], "ALL": SYSTEMS}
 CUT, SEED, YEAR = pd.Timestamp(CFG["oos_from"]), CFG["seed"], 252
@@ -57,7 +50,9 @@ MIXES = {1: "бутстреп", 2: "блоки по 20 дней", 3: "стаци
 
 
 @cache
-def bars(frame: str, name: str) -> Asset:
+def bars(frame: str, name: str) -> Any:
+    from psar_research import Asset
+
     return Asset(pd.read_pickle(ROOT / "data/bb_cloud/bars_oos.pkl")[frame][name], STEP[name])
 
 
@@ -112,8 +107,11 @@ def _timed(signal, hold, stop, atr, unit, o, h, low, move, roll):  # type: ignor
     return gross, legs, rows
 
 
-def signal(system: str, a: Asset, p: dict[str, Any]) -> np.ndarray:
+def signal(system: str, a: Any, p: dict[str, Any]) -> np.ndarray:
     if system.startswith("BB"):
+        import bb_core as B
+        from bb_answers import breakout
+
         x, size = a.b.s_close.to_numpy(float), p["period"]
         mid, own = B.line("SMA", x, None, size)
         return np.asarray(breakout(B.score(x, mid, B.width("A", x, mid, own, size)), p["mult"]))
@@ -122,7 +120,11 @@ def signal(system: str, a: Asset, p: dict[str, Any]) -> np.ndarray:
     if system == "SMA_H4":
         return np.asarray(a.signal(("sma", 0, 0, p["sma"], 0)), float)
     if system == "EMA_H4":
+        from trend_ma import pair_position
+
         return np.asarray(pair_position(a.c, a.atr, p["fast"], p["slow"], p["band"]), float)
+    from fw.regimes import economy, indicators
+
     n, one, zero = p["window"], np.ones(len(a.o)), 0.0
     b = indicators.Bars(a.o, a.h, a.l, a.c, one, a.code)
     top = indicators.lag(indicators.top(b.high, n), 1)
@@ -137,6 +139,8 @@ def signal(system: str, a: Asset, p: dict[str, Any]) -> np.ndarray:
 
 def build(job: tuple[str, str]) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Сделки одной системы на одном инструменте и их результат по дням, в R до издержек."""
+    import talib
+
     system, name = job
     p, a = CFG["systems"][system], bars(system[-2:], name)
     index, opens = a.b.index, a.b.open.to_numpy(float)

@@ -265,7 +265,7 @@ def book(path: str) -> str:
 ## Как повторить
 
 ```sh
-python -m pip install -e ".[jupyter]"
+python -m pip install -e ".[jupyter,talib]"
 alfanadzor setup
 curl -L -o data/releases/quotes-2026-12-15/alias_fragments.zip https://github.com/BazanovGo/AlfaNadzor/releases/download/quotes-2026-12-15/alias_fragments.zip
 python "BB Cloud/bb_oos.py"

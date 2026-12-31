@@ -22,8 +22,8 @@ broker: # тариф Альфа-Банка «Трейдер», PDF от 03.10.20
   monthly: 199 # руб. в месяц, п. 7.7
 # Параметры контрактов с сервера ISS, 30.12.2026. В расчёте ГО и сбор — доли номинала, как сегодня.
 contracts:
-  BR: {code: BRG7, price: 88.37, value: 8.2081, usd: 0.1, margin: 17160.84, fee: 9.58}
-  NG: {code: NGF7, price: 2.805, value: 8.2081, usd: 0.1, margin: 5986.41, fee: 3.04}
-  GOLD: {code: GDH7, price: 3635.2, value: 8.2081, usd: 0.1, margin: 23830.34, fee: 39.39}
-  Si: {code: SiH7, price: 83329, value: 1.0, margin: 13174.43, fee: 3.85}
-  MXI: {code: MMH7, price: 2228.15, value: 0.5, margin: 2661.43, fee: 1.47}
+  BR: {code: BRG7, step: 0.01, price: 88.37, value: 8.2081, usd: 0.1, margin: 17160.84, fee: 9.58}
+  NG: {code: NGF7, step: 0.001, price: 2.805, value: 8.2081, usd: 0.1, margin: 5986.41, fee: 3.04}
+  GOLD: {code: GDH7, step: 0.1, price: 3635.2, value: 8.2081, usd: 0.1, margin: 23830.34, fee: 39.39}
+  Si: {code: SiH7, step: 1, price: 83329, value: 1.0, margin: 13174.43, fee: 3.85}
+  MXI: {code: MMH7, step: 0.05, price: 2228.15, value: 0.5, margin: 2661.43, fee: 1.47}
