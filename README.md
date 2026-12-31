@@ -72,9 +72,9 @@ YouTube — https://www.youtube.com/@immortalventure
 | Знает, насколько далеко пойдёт цена, но не куда | Показывает силу тренда, а не близкий разворот | Помогает войти по тренду, если свеча крупная | Выход за границу чаще продолжается, чем разворачивается |
 | [![ATR: размер и сторона движения](ATR/charts/hero.png)](ATR/README.md) | [![RSI: классика и обратное правило](RSI/charts/01_hero.png)](RSI/README.md) | [![PSAR: классика и вход по тренду](PSAR/charts/01_hero.png)](PSAR/README.md) | [![BB Cloud: ход после пробоя и девять средних](BB%20Cloud/charts/hero.png)](BB%20Cloud/README.md) |
 | Нужен для стопа и размера позиции | Покупка ниже 30 и продажа выше 70 убыточны до издержек | Простая средняя без SAR почти не хуже | Название средней почти не важно, важна её гладкость |
-| 📓 [Полный отчёт ATR](ATR/ATR_report.ipynb) | 📓 [Полный отчёт RSI](RSI/RSI_report.ipynb) | 📓 [Полный отчёт PSAR](PSAR/PSAR_report.ipynb) · [SAR по тренду на H4](PSAR/PSAR_H4_report.ipynb) · [SMA(200) без SAR](PSAR/SMA_H4_report.ipynb) | 📓 [Отчёт BB Cloud](BB%20Cloud/BB_Cloud_report.ipynb) · [первый бэктест](BB%20Cloud/BB_Trade_report.ipynb) · [перебор и стоп](BB%20Cloud/BB_Grid_report.ipynb) · [проверка 2024–2026](BB%20Cloud/BB_OOS_report.ipynb) |
+| 📓 [Полный отчёт ATR](ATR/ATR_report.ipynb) | 📓 [Полный отчёт RSI](RSI/RSI_report.ipynb) | 📓 [Полный отчёт PSAR](PSAR/PSAR_report.ipynb) · [SAR по тренду на H4](PSAR/PSAR_H4_report.ipynb) · [SMA(200) без SAR](PSAR/SMA_H4_report.ipynb) · [сколько контрактов](PSAR/PSAR_Vince_report.ipynb) | 📓 [Отчёт BB Cloud](BB%20Cloud/BB_Cloud_report.ipynb) · [первый бэктест](BB%20Cloud/BB_Trade_report.ipynb) · [перебор и стоп](BB%20Cloud/BB_Grid_report.ipynb) · [проверка 2024–2026](BB%20Cloud/BB_OOS_report.ipynb) · [сколько контрактов](BB%20Cloud/BB_Vince_report.ipynb) |
 
-**[Скользящие средние: как ловить тренды](MA/README.md).** Набор из 26 пар EMA с мёртвой зоной на H1, H4 и D1: Шарп 0,88 до 2025 года и 1,66 в 2025–2026 после издержек, половина прибыли — 2022–2023 годы. 📓 [Полный отчёт](MA/MA_report.ipynb) · [сделки на графике](MA/README.md#сделки-на-графике) · [все 357 сделок](notebooks/MA_H4/trades/README.md) · [код сигнала](MA/trend_ma.py)
+**[Скользящие средние: как ловить тренды](MA/README.md).** Набор из 26 пар EMA с мёртвой зоной на H1, H4 и D1: Шарп 0,88 до 2025 года и 1,66 в 2025–2026 после издержек, половина прибыли — 2022–2023 годы. 📓 [Полный отчёт](MA/MA_report.ipynb) · [сколько контрактов](MA/MA_Vince_report.ipynb) · [сделки на графике](MA/README.md#сделки-на-графике) · [все 357 сделок](notebooks/MA_H4/trades/README.md) · [код сигнала](MA/trend_ma.py)
 
 [![Скользящие средние: правило на одной сделке](MA/charts/02_rule.png)](MA/README.md)
 
@@ -82,7 +82,7 @@ YouTube — https://www.youtube.com/@immortalventure
 
 [![Винс: рост и просадка при разном размере](VINCE/charts/03_sizing.png)](VINCE/README.md)
 
-**[Рыночные режимы: 73 инструмента и пробойная стратегия](REGIMES/README.md).** Пять фьючерсов. Направление индикаторы почти не предсказывают; пробой с ранним выходом по ADX на OOS лучше обычного пробоя, издержки не учтены. 📓 [Отчёт](REGIMES/REGIMES_report.ipynb) · [стратегия](REGIMES/REGIMES_strategy.ipynb) · [все результаты](REGIMES/REGIMES_results.ipynb)
+**[Рыночные режимы: 73 инструмента и пробойная стратегия](REGIMES/README.md).** Пять фьючерсов. Направление индикаторы почти не предсказывают; пробой с ранним выходом по ADX на OOS лучше обычного пробоя, издержки не учтены. 📓 [Отчёт](REGIMES/REGIMES_report.ipynb) · [стратегия](REGIMES/REGIMES_strategy.ipynb) · [сколько контрактов](REGIMES/REGIMES_Vince_report.ipynb) · [все результаты](REGIMES/REGIMES_results.ipynb)
 
 ## [Публикации и разбор сделок в Jupyter](notebooks/README.md)
 
