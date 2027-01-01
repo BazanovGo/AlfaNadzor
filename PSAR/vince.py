@@ -42,7 +42,10 @@ COSTS = {
     "Альфа по обзору: шаг + сбор + 2 ₽": (1.0, 1.0, FLAT),
     "вдвое дороже": (2.0, 2 * (1 + FEE), 0.0),
 }
-BASE = "Альфа по PDF: шаг + 2 сбора"
+BASE = "Альфа по PDF: шаг + 2 сбора"  # пустое имя издержек в расчётах означает BASE
+# Когда прибыль и убыток входят в размер сделок: каждый день или в начале квартала (63 торговых дня).
+HOLD = {"день": 1, "квартал": 63}
+REINVEST = "день"
 MIXES = {1: "бутстреп", 2: "блоки по 20 дней", 3: "стационарный", 5: "по режимам волатильности"}
 
 
@@ -182,9 +185,9 @@ def build(job: tuple[str, str]) -> tuple[pd.DataFrame, pd.DataFrame]:
     return pd.DataFrame(table, columns=cols), x
 
 
-def priced(p: pd.DataFrame, cost: str = BASE) -> pd.Series:
+def priced(p: pd.DataFrame, cost: str = "") -> pd.Series:
     """Результат дня сделки после издержек, в R."""
-    slip, fees, rub = COSTS[cost]
+    slip, fees, rub = COSTS[cost or BASE]
     out: pd.Series = p.gross - (slip + rub / p.value) * p.legs - fees * p.fee
     return out
 
@@ -204,13 +207,13 @@ class Book:
         # Календарь инструмента: дни без сделок тоже дни.
         self.days = pd.DatetimeIndex(sorted(self.p.day.unique()))
 
-    def trades(self, group: str, cost: str = BASE) -> pd.DataFrame:
+    def trades(self, group: str, cost: str = "") -> pd.DataFrame:
         r = priced(self.p, cost).groupby(self.p["row"]).sum()
         t = self.t.assign(r=r)
         out: pd.DataFrame = t[t.system.isin(GROUPS[group])].sort_values("exit", ignore_index=True)
         return out
 
-    def daily(self, group: str, cost: str = BASE) -> pd.Series:
+    def daily(self, group: str, cost: str = "") -> pd.Series:
         """Сумма результатов за день в R при равном риске на каждую сделку."""
         use = self.p.system.isin(GROUPS[group])
         x = priced(self.p, cost)[use].groupby(self.p.day[use]).sum()
@@ -279,13 +282,13 @@ def seeds(draws: int, shift: int) -> np.ndarray:
 
 
 @njit(cache=True, parallel=True)
-def _paths(x, days, method, seed, state, stay, marks):  # type: ignore[no-untyped-def]
+def _paths(x, days, method, seed, state, stay, marks, hold):  # type: ignore[no-untyped-def]
     n, draws, block = len(x), len(seed), 20
     deep, wealth = np.empty(draws), np.empty((draws, len(marks)))
     pool0, pool1 = np.flatnonzero(state == 0), np.flatnonzero(state == 1)
     for d in prange(draws):
         st = np.array([seed[d]], dtype=np.uint64)
-        w = top = 1.0
+        w = top = base = 1.0
         dd, at, left, mode, m = 0.0, int(rnd(st) * n), 0, 0, 0
         for i in range(days):
             if method == 1:
@@ -303,7 +306,9 @@ def _paths(x, days, method, seed, state, stay, marks):  # type: ignore[no-untype
                     mode = 1 - mode
                 pool = pool1 if mode else pool0
                 v = x[pool[int(rnd(st) * len(pool))]]
-            w *= max(1 + v, 0.0)
+            if i % hold == 0:
+                base = w
+            w = max(w + base * v, 0.0)
             top = max(top, w)
             dd = max(dd, 1 - w / top)
             if m < len(marks) and i + 1 == marks[m]:
@@ -321,7 +326,9 @@ def paths(x: np.ndarray, years: float, method: int, draws: int, points: int = 1)
     state = (vol > np.median(vol)).astype(np.int64)
     stay = np.array([float((state[1:][state[:-1] == s] == s).mean()) for s in (0, 1)])
     marks = np.linspace(0, days, points + 1)[1:].astype(np.int64)
-    out: tuple[Any, Any] = _paths(x, days, method, seeds(draws, method), state, stay, marks)
+    out: tuple[Any, Any] = _paths(
+        x, days, method, seeds(draws, method), state, stay, marks, HOLD[REINVEST]
+    )
     return out
 
 
@@ -343,17 +350,32 @@ def spread(x: np.ndarray, how: Any, draws: int = 2000, block: int = 20) -> tuple
 
 @njit(cache=True)
 def _account(
-    day, trade, pnl, first, last, unit, margin, days, cash, size, reserve, still, lots, fixed
+    day,
+    trade,
+    pnl,
+    first,
+    last,
+    unit,
+    margin,
+    days,
+    cash,
+    size,
+    reserve,
+    still,
+    lots,
+    fixed,
+    period,
 ):  # type: ignore[no-untyped-def]
-    """Целые контракты, обеспечение, свободный резерв. Размер — от капитала на конец прошлого дня.
+    """Целые контракты, обеспечение, свободный резерв. Размер — от капитала на начало периода.
 
+    period — номер периода каждого дня. Обеспечения должно хватать на сегодняшний капитал.
     still — всегда считать размер от начальной суммы: так видна доходность счёта именно этой величины.
     lots — дробные контракты запрещены; fixed — size это число контрактов.
     """
     n = np.zeros(len(unit))
     wealth, used = np.full(days, cash), np.zeros(days)
     equity, held, today, freed, peak = cash, 0.0, 0.0, 0.0, 0.0
-    now, cut = -1, 0
+    now, cut, turn, base = -1, 0, -1, cash
     for i in range(len(day)):
         if day[i] != now:
             if now >= 0:
@@ -362,11 +384,13 @@ def _account(
                 wealth[now : day[i]] = equity
                 used[now] = peak
             now, today, freed, peak = day[i], 0.0, 0.0, held
+            if not still and period[now] != turn:
+                turn, base = period[now], max(equity, 0.0)
         k = trade[i]
-        base = cash if still else max(equity, 0.0)
+        money = cash if still else max(equity, 0.0)
         if first[i]:
             c = size[k] if fixed else base * size[k] / unit[k]
-            most = max(base * (1 - reserve) - held, 0.0) / margin[k]
+            most = max(money * (1 - reserve) - held, 0.0) / margin[k]
             if lots:
                 c, most = np.floor(c), np.floor(most)
             if c > most:
@@ -387,7 +411,7 @@ def _account(
 class Account:
     """Сделки группы за один период, готовые к счёту при любых размерах."""
 
-    def __init__(self, book: Book, group: str, oos: bool, cost: str = BASE):
+    def __init__(self, book: Book, group: str, oos: bool, cost: str = ""):
         t = book.t[book.t.system.isin(GROUPS[group]) & (book.t.oos == oos)]
         p = book.p[book.p["row"].isin(t.index)]
         d = book.days[(book.days >= p.day.min()) & (book.days <= p.day.max())]
@@ -404,12 +428,14 @@ class Account:
 
     def run(
         self, size: float, cash: float = CASH, reserve: float = CFG["account"]["reserve"],
-        still: bool = False, mode: str = "риск", lots: bool = True, stress: float = 1.0,
+        still: bool = False, mode: str = "риск", lots: bool = True, stress: float = 1.0, reinvest: str = "",
     ) -> dict[str, Any]:  # fmt: skip
         unit = self.full if mode == "номинал" else self.risk
+        quarter = (reinvest or REINVEST) == "квартал"
+        period = pd.factorize(self.days.to_period("Q"))[0] if quarter else np.arange(len(self.days))
         w, used, n, cut = _account(
             self.day, self.trade, self.pnl, self.first, self.last, unit, self.margin * stress,
-            len(self.days), cash, np.full(len(unit), float(size)), reserve, still, lots, mode == "контракты",
+            len(self.days), cash, np.full(len(unit), float(size)), reserve, still, lots, mode == "контракты", period,
         )  # fmt: skip
         w = w - MONTHLY * np.arange(1, len(w) + 1) * (cash / CASH if still else 1)
         before = np.append(cash, w[:-1])
@@ -423,6 +449,8 @@ class Account:
 
 def plan(book: Book, group: str) -> dict[str, Any]:
     """Риск для счёта: наибольший, при котором просадка глубже допустимой редка и рост ещё растёт.
+
+    На самой истории счёт тоже не должен падать глубже допустимого.
 
     Решение принимается только по данным до границы. Новые данные показываются рядом.
     """
@@ -440,7 +468,8 @@ def plan(book: Book, group: str) -> dict[str, Any]:
         rows.append({"риск": q, "P": max(deep), "рост": min(med)} | {f"{k}: {t}": v[k] for t, v in (("было", i), ("стало", o))
                      for k in ("CAGR", "просадка", "ГО", "урезано", "без контракта")})  # fmt: skip
     x = pd.DataFrame(rows)
-    ok = x[(x.P <= a["chance"]) & (x.index <= x["рост"].idxmax())]
+    ok = x[(x.P <= a["chance"]) & (x["просадка: было"] <= a["drawdown"])]
+    ok = ok[ok.index <= x["рост"].idxmax()]
     q = float(ok["риск"].max())
     flat = old.run(q, still=True)["r"]
     d, w = paths(flat, a["years"], 3, 20_000, 36)

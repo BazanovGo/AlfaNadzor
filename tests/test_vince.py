@@ -13,6 +13,12 @@ pytest.importorskip("numba")
 import vince as V  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def every_day(monkeypatch: pytest.MonkeyPatch) -> None:
+    """test_g6 переключает общий модуль на квартал, здесь проверяется ежедневный пересчёт."""
+    monkeypatch.setattr(V, "REINVEST", "день")
+
+
 def test_best_f_matches_book_and_grid() -> None:
     assert V.best_f(np.array([2.0, -1.0])) == pytest.approx(0.25, abs=1e-6)
     x = np.array([9.0, 18, 7, 1, 10, -5, -3, -17, -7])
@@ -52,7 +58,8 @@ def test_account_matches_direct_pass() -> None:
     gain = np.array([pnl[k, j] for _, k, j in rows])
     first, last = np.array([r[2] == 0 for r in rows]), np.array([r[2] == 1 for r in rows])
     out = V._account(
-        day, trade, gain, first, last, unit, margin, size + 1, 1e5, np.full(size, 0.1), 0.2, False, True, False
+        day, trade, gain, first, last, unit, margin, size + 1, 1e5, np.full(size, 0.1), 0.2, False, True, False,
+        np.arange(size + 1),
     )  # fmt: skip
     wealth, n = direct(pnl, unit, margin, 1e5, 0.1, 0.2)
     np.testing.assert_allclose(out[0], wealth)
