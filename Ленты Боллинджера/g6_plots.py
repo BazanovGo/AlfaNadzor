@@ -1,4 +1,4 @@
-"""Графики и таблицы ноутбука G6_Vince_report. Данные — data/g6/study.pkl, см. g6_vince.py."""
+"""Графики и таблицы отчёта G6.ipynb. Данные — data/g6/study.pkl, см. g6_vince.py."""
 
 import sys
 from functools import cache
