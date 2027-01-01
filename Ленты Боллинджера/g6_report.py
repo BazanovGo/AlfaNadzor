@@ -47,7 +47,7 @@ def texts() -> list[tuple[str, str]]:
         ("md", f"""# G6 на лентах Боллинджера: полный бэктест и размер позиции по Винсу
 ### Si, BR, GOLD, NG, MXI · 2015 — 15.12.2026 · счёт 1 млн ₽, допустимая просадка 50%
 
-**Главный вывод.** G6 написана заново по [спецификации](G6.ipynb) и повторила журнал исследования: {ru(c["R у нас"], 0)} R против {ru(c["R журнала"], 0)} R без комиссий. Комиссии меняют картину: по тарифу Альфы остаётся {ru(total[G.BASE] / total[G.STEP_ONLY] * 100, 0)}% прибыли, а при вдвое больших издержках не остаётся ничего. Подходящий риск — **{k.risk} счёта на 1 R**.
+**Главный вывод.** G6 написана заново по [спецификации](G6_spec.ipynb) и повторила журнал исследования: {ru(c["R у нас"], 0)} R против {ru(c["R журнала"], 0)} R без комиссий. Комиссии меняют картину: по тарифу Альфы остаётся {ru(total[G.BASE] / total[G.STEP_ONLY] * 100, 0)}% прибыли, а при вдвое больших издержках не остаётся ничего. Подходящий риск — **{k.risk} счёта на 1 R**.
 
 | Вопрос | Ответ |
 |---|---|
@@ -207,14 +207,10 @@ python "Ленты Боллинджера/g6_report.py"
     ]  # fmt: skip
 
 
-def main() -> None:
-    (HERE / "charts").mkdir(exist_ok=True)
-    for name, draw in (("hero", G.hero), ("match", G.fig_match), ("costs", G.fig_costs)):
-        draw()
-        plt.savefig(HERE / "charts" / f"{name}.png", dpi=130, bbox_inches="tight", pad_inches=0.15)
-        plt.close()
+def build(cells: list[tuple[str, str]], name: str) -> None:
+    """Собрать и выполнить ноутбук рядом с этим файлом."""
     n = new_notebook(
-        cells=[(new_markdown_cell if k == "md" else new_code_cell)(t) for k, t in texts()]
+        cells=[(new_markdown_cell if k == "md" else new_code_cell)(t) for k, t in cells]
     )
     for i, c in enumerate(n.cells):
         c["id"] = f"c{i}"
@@ -228,7 +224,16 @@ def main() -> None:
     }
     for c in n.cells:
         c.metadata = {}
-    nbformat.write(n, HERE / "G6_Vince_report.ipynb")
+    nbformat.write(n, HERE / name)
+
+
+def main() -> None:
+    (HERE / "charts").mkdir(exist_ok=True)
+    for name, draw in (("hero", G.hero), ("match", G.fig_match), ("costs", G.fig_costs)):
+        draw()
+        plt.savefig(HERE / "charts" / f"{name}.png", dpi=130, bbox_inches="tight", pad_inches=0.15)
+        plt.close()
+    build(texts(), "G6_Vince_report.ipynb")
 
 
 if __name__ == "__main__":

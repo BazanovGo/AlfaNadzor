@@ -2,7 +2,7 @@
 
 python "Ленты Боллинджера/g6.py" --bars — часовые бары из архивов релиза, один раз.
 python "Ленты Боллинджера/g6.py" — расчёт и сверка с журналом notebooks/G6/trades.
-Правила описаны в G6.ipynb, числа — в configs/g6.yaml. Итог — data/g6/g6.pkl.
+Правила описаны в G6_spec.ipynb, числа — в configs/g6.yaml. Итог — data/g6/g6.pkl.
 """
 
 import argparse
