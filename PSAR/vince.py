@@ -424,6 +424,8 @@ class Account:
 def plan(book: Book, group: str) -> dict[str, Any]:
     """Риск для счёта: наибольший, при котором просадка глубже допустимой редка и рост ещё растёт.
 
+    На самой истории счёт тоже не должен падать глубже допустимого.
+
     Решение принимается только по данным до границы. Новые данные показываются рядом.
     """
     a = CFG["account"]
@@ -440,7 +442,8 @@ def plan(book: Book, group: str) -> dict[str, Any]:
         rows.append({"риск": q, "P": max(deep), "рост": min(med)} | {f"{k}: {t}": v[k] for t, v in (("было", i), ("стало", o))
                      for k in ("CAGR", "просадка", "ГО", "урезано", "без контракта")})  # fmt: skip
     x = pd.DataFrame(rows)
-    ok = x[(x.P <= a["chance"]) & (x.index <= x["рост"].idxmax())]
+    ok = x[(x.P <= a["chance"]) & (x["просадка: было"] <= a["drawdown"])]
+    ok = ok[ok.index <= x["рост"].idxmax()]
     q = float(ok["риск"].max())
     flat = old.run(q, still=True)["r"]
     d, w = paths(flat, a["years"], 3, 20_000, 36)
