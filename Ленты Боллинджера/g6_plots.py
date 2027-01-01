@@ -202,6 +202,11 @@ def fig_drift() -> None:
     b.legend(frameon=False, loc="lower right")
 
 
+def t_habits() -> Any:
+    """Сводка: доход, просадка и итог счёта при разной частоте реинвестирования."""
+    return table(study()["habits"], 0, c3=1, c7=1)
+
+
 def t_match() -> Any:
     d = study()["compare"].copy()
     for c in ("выход совпал", "вес совпал"):

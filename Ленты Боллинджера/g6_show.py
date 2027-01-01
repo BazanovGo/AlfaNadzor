@@ -378,7 +378,7 @@ def fig_limits() -> None:
     fig, axes = plt.subplots(
         2, 2, figsize=(15, 7.6), width_ratios=[1.5, 1], sharey="row", layout="constrained"
     )
-    title(fig, "Счёт 1 млн ₽ при двух пределах просадки, млн ₽, прибыль реинвестируется")
+    title(fig, "Счёт 1 млн ₽ при двух пределах просадки, млн ₽, прибыль добавляется раз в квартал")
     for row, limit in zip(axes, (0.15, 0.5), strict=True):
         for ax, part, name in zip(row, ("was", "now"), (OLD, NEW), strict=True):
             for g, color, up in (("семь", BLUE, 6), ("G6", ORANGE, -6)):

@@ -28,6 +28,7 @@ V.COSTS = {k: V.COSTS[k] for k in ("до издержек", STEP)} | {
     ALFA: V.COSTS[ALFA],
 }
 V.BASE, V.MONTHLY = STEP, 0.0
+V.REINVEST = "квартал"  # размер сделок меняется только в начале квартала
 Array = np.ndarray
 OLD, NEW = "2015–2023", "2024–2026"
 
@@ -305,6 +306,25 @@ def flat(x: V.Account, q: float, cash: float = V.CASH) -> float:
     return float(w.iloc[-1] / cash - 1) / ((w.index[-1] - w.index[0]).days / 365.25)
 
 
+def habits(book: Book, q: float) -> pd.DataFrame:
+    """Один и тот же риск, если прибыль добавлять каждый день, раз в квартал или никогда."""
+    rows = []
+    for name, how in (
+        ("никогда", {"still": True}),
+        ("каждый квартал", {"reinvest": "квартал"}),
+        ("каждый день", {"reinvest": "день"}),
+    ):
+        row: list[Any] = [name]
+        for late in (False, True):
+            x = V.Account(book, "G6", late)
+            got = x.run(q, **how)  # type: ignore[arg-type]
+            rate = flat(x, q) if name == "никогда" else got["CAGR"]
+            row += [rate * 100, got["просадка"] * 100, got["w"].iloc[-1] / 1e6, got["n"].max()]
+        rows.append(row)
+    cols = [f"{k} ({p})" for p in (OLD, NEW) for k in ("доход в год, %", "просадка, %", "счёт в конце, млн ₽", "больше всего контрактов")]  # fmt: skip
+    return pd.DataFrame(rows, columns=["когда добавляем прибыль", *cols])
+
+
 def main() -> None:
     with ProcessPoolExecutor(4) as run:
         ks = dict(zip(g6.TEAM, run.map(g6.Market, g6.TEAM), strict=True))
@@ -338,6 +358,7 @@ def main() -> None:
         n: flat(V.Account(book, "G6", late), d["plan"]["q"])
         for n, late in ((OLD, False), (NEW, True))
     }
+    d["habits"] = habits(book, d["plan"]["q"])
     x = book.daily()
     old = x[x.index < V.CUT].to_numpy()
     c = d["trades"]

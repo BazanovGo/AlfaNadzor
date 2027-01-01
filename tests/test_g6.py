@@ -16,6 +16,7 @@ pytest.importorskip("scipy")
 
 import g6  # noqa: E402
 import g6_vince as W  # noqa: E402
+import vince as V  # noqa: E402
 
 
 def part(
@@ -85,3 +86,25 @@ def test_vince_numbers_on_coin() -> None:
     assert got["GHPR"] == pytest.approx((1.5 * 0.75) ** 0.5)
     assert got["AHPR"] == pytest.approx(1.125)
     assert got["EGM"] == pytest.approx((1.125**2 - 0.375**2) ** 0.5)
+
+
+def test_reinvest_once_a_quarter() -> None:
+    days = 4
+    one = np.ones(days)
+    got = {
+        name: V._account(
+            np.arange(days), np.arange(days), one, one > 0, one > 0, one, one * 1e-9, days, 100.0,
+            one * 0.5, 0.0, False, False, False, np.array(period),
+        )[0]
+        for name, period in (("день", [0, 1, 2, 3]), ("квартал", [0, 0, 1, 1]))
+    }  # fmt: skip
+    assert got["день"] == pytest.approx(100 * 1.5 ** np.arange(1, 5))
+    assert got["квартал"] == pytest.approx([150, 200, 300, 400])
+
+
+def test_future_paths_reinvest_like_the_account(monkeypatch: pytest.MonkeyPatch) -> None:
+    x = np.full(300, 0.01)
+    monkeypatch.setattr(V, "REINVEST", "день")
+    assert V.paths(x, 0.5, 1, 2)[1][0, -1] == pytest.approx(1.01**126)
+    monkeypatch.setattr(V, "REINVEST", "квартал")
+    assert V.paths(x, 0.5, 1, 2)[1][0, -1] == pytest.approx(1.63**2)
