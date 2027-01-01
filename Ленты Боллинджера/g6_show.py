@@ -1,4 +1,4 @@
-"""Графики презентации G6: устройство сделки, доказательства, портфель."""
+"""Графики презентации G6: устройство сделки, доказательства, рынки и счёт."""
 
 from functools import cache
 from typing import Any
@@ -12,10 +12,7 @@ import vince as V
 from plots import table
 from psar_charts import BLUE, GRAY, HEAT, INK, ORANGE, SOFT, ru, title
 
-NAMES = G.P.NAMES | {"G6": "G6"}
-GROUP = {"G6": "только G6", "шесть": "шесть систем без G6", "семь": "семь систем вместе с G6"}
 OLD, NEW = G.OLD, G.NEW
-SHORT = {"G6": "G6", "BB_H1": "Канал H1", "BB_H4": "Канал H4", "SAR_H4": "SAR", "SMA_H4": "SMA 200", "EMA_H4": "EMA", "ADX_H1": "Пробой ADX"}  # fmt: skip
 
 
 @cache
@@ -25,7 +22,7 @@ def market(a: str) -> g6.Market:
 
 @cache
 def folio() -> dict[str, Any]:
-    out: dict[str, Any] = pd.read_pickle(g6.OUT / "portfolio.pkl")
+    out: dict[str, Any] = pd.read_pickle(g6.OUT / "account.pkl")
     return out
 
 
@@ -333,100 +330,97 @@ def fig_result() -> None:
     b.set_ylabel("просадка, R")
 
 
-# --- Портфель
+# --- Рынки и счёт
 
 
-def fig_portfolio() -> None:
-    f = folio()
-    x = f["raw"] * f["w"]
-    fig, (a, b) = plt.subplots(1, 2, figsize=(15, 5.2), width_ratios=[1.3, 1], layout="constrained")
-    title(fig, "G6 в портфеле: вклад в общий результат и связь с другими системами")
-    for g, color, lw in (("семь", BLUE, 2.4), ("шесть", ORANGE, 1.8), ("G6", GRAY, 1.6)):
-        use = ["G6"] if g == "G6" else V.SYSTEMS if g == "шесть" else list(x)
-        s = x[use].sum(axis=1)
-        s = s / s[s.index < V.CUT].std()
-        own = G.study()["daily"] if g == "G6" else s
-        c = s.cumsum()
-        a.plot(
-            c.index, c, color=color, lw=lw, label=f"{GROUP[g]}: Шарп {ru(V.sharpe(own.to_numpy()))}"
-        )
-    G.P.shade(a, c.index[-1])
-    a.set_ylabel("результат при одинаковых колебаниях\nна 2015–2023")
-    a.legend(frameon=False, loc="upper left")
-    m = x.corr()
+def markets() -> pd.DataFrame:
+    """Каждый рынок G6 отдельно и все вместе, при одном риске на 1 R."""
+    x, c = folio()["markets"], G.study()["trades"]
+    rows = []
+    for name in [*x, "все вместе"]:
+        own = x.sum(axis=1) if name == "все вместе" else x[name]
+        own = own[own.index >= own[own != 0].index[0]]
+        sums = own.cumsum()
+        late = own.index >= V.CUT
+        rows.append((
+            name, len(c) if name == "все вместе" else int((c.asset == name).sum()), sums.iloc[-1],
+            V.sharpe(own[~late].to_numpy()), V.sharpe(own[late].to_numpy()),
+            (sums.cummax().clip(lower=0) - sums).max(),
+        ))  # fmt: skip
+    return pd.DataFrame(rows, columns=["рынок", "сделок", "итог, R", f"Шарп {OLD}", f"Шарп {NEW}", "просадка, R"])  # fmt: skip
+
+
+def t_markets() -> Any:
+    return table(markets(), 2, c1=0, c2=0, c5=0)
+
+
+def fig_markets() -> None:
+    d = markets()
+    fig, (a, b) = plt.subplots(1, 2, figsize=(15, 4.8), width_ratios=[1.4, 1], layout="constrained")
+    title(fig, "Пять рынков G6: каждый по отдельности и все вместе")
+    y = np.arange(len(d))[::-1]
+    for k, color, up in ((OLD, BLUE, 0.19), (NEW, ORANGE, -0.19)):
+        v = d[f"Шарп {k}"]
+        a.barh(y + up, v, 0.34, color=color, label=k)
+        for i, z in zip(y, v, strict=True):
+            a.text(max(z, 0), i + up, f" {ru(z)}", va="center", fontsize=9)
+    a.axhline(0.5, color=SOFT, lw=0.8, ls=":")
+    a.axvline(0, color=INK, lw=0.7)
+    a.set_yticks(y, d["рынок"])
+    a.grid(axis="y", visible=False)
+    a.margins(x=0.1)
+    a.set_xlabel("Шарп")
+    a.legend(frameon=False, loc="best")
+    x = folio()["markets"]
+    m = x[x.index >= "2020-03-01"].corr()
     b.imshow(m, cmap=HEAT, vmin=-1, vmax=1)
-    for i in range(len(m)):
-        for j in range(len(m)):
-            b.text(
-                j,
-                i,
-                ru(m.iloc[i, j], 2) if i != j else "—",
-                ha="center",
-                va="center",
-                fontsize=9,
-                color="white" if 0.55 < m.iloc[i, j] < 1 else INK if i != j else "white",
-            )
-    names = [SHORT[c] for c in m]
-    b.set_xticks(range(len(m)), names, rotation=35, ha="right")
-    b.set_yticks(range(len(m)), names)
-    b.set_title("корреляция по дням")
+    for i, j in np.ndindex(m.shape):
+        b.text(j, i, "—" if i == j else ru(m.iloc[i, j]), ha="center", va="center", color="white" if i == j else INK)  # fmt: skip
+    b.set_xticks(range(len(m)), m.columns)
+    b.set_yticks(range(len(m)), m.columns)
+    b.set_title("корреляция дневных результатов, с марта 2020")
     b.grid(visible=False)
 
 
 def fig_limits() -> None:
     f = folio()["plans"]
     fig, axes = plt.subplots(
-        2, 2, figsize=(15, 7.6), width_ratios=[1.5, 1], sharey="row", layout="constrained"
+        1, 2, figsize=(15, 5), width_ratios=[1.5, 1], sharey=True, layout="constrained"
     )
-    title(fig, "Счёт 1 млн ₽ при двух пределах просадки, млн ₽, прибыль добавляется раз в квартал")
-    for row, limit in zip(axes, (0.15, 0.5), strict=True):
-        for ax, part, name in zip(row, ("was", "now"), (OLD, NEW), strict=True):
-            for g, color, up in (("семь", BLUE, 6), ("G6", ORANGE, -6)):
-                p = f[g, 1e6, limit]
-                w = p[part]
-                ax.plot(
-                    w.index,
-                    w,
-                    color=color,
-                    lw=1.8,
-                    label=f"{GROUP[g]}, риск {ru(p['q'] * 100, 3).rstrip('0').rstrip(',')}% на 1 R",
-                )
-                ax.annotate(
-                    ru(w.iloc[-1], 1),
-                    (w.index[-1], w.iloc[-1]),
-                    (4, up),
-                    textcoords="offset points",
-                    va="center",
-                )
-            ax.axhline(1, color=INK, lw=0.7)
-            ax.set_yscale("log")
-            ax.yaxis.set_minor_locator(plt.NullLocator())
-            ax.set_title(f"предел {int(limit * 100)}% · {name}")
-            ax.margins(x=0.04)
-            first, last = w.index[0].year, w.index[-1].year
-            years = range(first, last + 1, 2 if last - first > 5 else 1)
-            ax.set_xticks([pd.Timestamp(y, 1, 1) for y in years], [str(y) for y in years])
-        high = max(f[g, 1e6, limit][k].max() for g in ("семь", "G6") for k in ("was", "now"))
-        fit = [v for v in (0.7, 1, 1.5, 2, 3, 5, 10, 20, 30, 50, 100) if v <= high * 1.1]
-        row[0].set_yticks(fit, [f"{v:g}".replace(".", ",") for v in fit])
-        row[0].legend(frameon=False, loc="upper left")
+    title(fig, "G6 на счёте 1 млн ₽, млн ₽, прибыль добавляется раз в квартал")
+    for ax, part, name in zip(axes, ("was", "now"), (OLD, NEW), strict=True):
+        for limit, color in ((0.5, ORANGE), (0.15, BLUE)):
+            p = f[limit]
+            w = p[part]
+            risk = ru(p["q"] * 100, 3).rstrip("0").rstrip(",")
+            ax.plot(w.index, w, color=color, lw=1.8, label=f"предел {int(limit * 100)}%, риск {risk}% на 1 R")  # fmt: skip
+            ax.annotate(ru(w.iloc[-1], 1), (w.index[-1], w.iloc[-1]), (4, 0), textcoords="offset points", va="center")  # fmt: skip
+        ax.axhline(1, color=INK, lw=0.7)
+        ax.set_yscale("log")
+        ax.yaxis.set_minor_locator(plt.NullLocator())
+        ax.set_title(name)
+        ax.margins(x=0.04)
+        years = range(w.index[0].year, w.index[-1].year + 1, 2 if part == "was" else 1)
+        ax.set_xticks([pd.Timestamp(y, 1, 1) for y in years], [str(y) for y in years])
+    fit = (0.7, 1, 1.5, 2, 3, 5, 10, 20, 30, 50)
+    axes[0].set_yticks(fit, [f"{v:g}".replace(".", ",") for v in fit])
+    axes[0].legend(frameon=False, loc="upper left")
 
 
-def t_limits(cash: float = 1e6) -> Any:
+def t_limits() -> Any:
     rows = []
     for limit in (0.15, 0.5):
-        for g in GROUP:
-            p = folio()["plans"][g, cash, limit]
-            x, e = p["row"], p["flat"]
-            v = [p["q"]]
-            for n in ("было", "стало"):
-                v += [x[f"CAGR: {n}"], x[f"просадка: {n}"], e[n]]
-            rows.append((f"{int(limit * 100)}%", GROUP[g], *(z * 100 for z in [*v, x["P"]])))
-    cols = ["предел просадки", "что торгуем", "риск на 1 R, %"]
+        p = folio()["plans"][limit]
+        x, e = p["row"], p["flat"]
+        v = [p["q"]]
+        for n in ("было", "стало"):
+            v += [x[f"CAGR: {n}"], x[f"просадка: {n}"], e[n]]
+        rows.append((f"{int(limit * 100)}%", *(z * 100 for z in [*v, x["P"]])))
+    cols = ["предел просадки", "риск на 1 R, %"]
     for n in (OLD, NEW):
         cols += [f"доход в год, % ({n})", f"просадка, % ({n})", f"без реинвести-рования, % ({n})"]
     cols += ["шанс пробить предел за 3 года, %"]
-    return table(pd.DataFrame(rows, columns=cols), 0, c2=3, c9=1)
+    return table(pd.DataFrame(rows, columns=cols), 0, c1=3, c8=1)
 
 
 def t_stats() -> Any:
@@ -456,12 +450,11 @@ def t_stats() -> Any:
     return pd.DataFrame(out).style
 
 
-def t_risks() -> Any:
-    """Сколько процентов счёта ставить на 1 R в каждой системе портфеля."""
-    f = folio()
-    d = pd.DataFrame({"система": [NAMES[c] for c in f["w"].index]})
+def t_lots() -> Any:
+    """Контрактов на один вход обычного веса при счёте 1 млн ₽."""
+    d = G.study()["lots"]
+    out = d[["инструмент", "контракт", "1 R на контракт, ₽"]].copy()
     for limit in (0.15, 0.5):
-        d[f"риск на 1 R, % (предел {int(limit * 100)}%)"] = (
-            f["w"] * f["plans"]["семь", 1e6, limit]["q"] * 100
-        ).to_numpy()
-    return table(d, 3)
+        q = folio()["plans"][limit]["q"]
+        out[f"контрактов, предел {int(limit * 100)}%"] = (V.CASH * q // d["1 R на контракт, ₽"]).astype(int)  # fmt: skip
+    return table(out, 0)

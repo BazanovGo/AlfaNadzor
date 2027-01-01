@@ -31,18 +31,7 @@ def study() -> dict[str, Any]:
     return out
 
 
-V.load = lambda g: study() if g == "G6" else study()["others"][g]
-
-
-def rows_() -> pd.DataFrame:
-    out = {}
-    for g in ("G6", "BB", "BB_H1", "BB_H4", "SAR_H4", "SMA_H4", "EMA_H4", "ADX_H1"):
-        p = V.load(g)["plan"]
-        out[g] = p["grid"].set_index("риск", drop=False).loc[p["q"]]
-    return pd.DataFrame(out).T.astype(float)
-
-
-P.compare_rows = rows_
+V.load = lambda _: study()
 
 
 def t_lots(_: str) -> Any:
@@ -258,7 +247,7 @@ def t_sides() -> Any:
 
 
 def hero() -> None:
-    """Одна картинка для README: деньги, счёт и место среди систем."""
+    """Одна картинка для README: деньги и счёт при разном риске."""
     d = study()
     p = d["plan"]
     fig, axes = plt.subplots(

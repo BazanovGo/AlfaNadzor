@@ -386,11 +386,6 @@ def main() -> None:
         "by_asset": {k: book.trades("G6", k).groupby("asset").r.sum() for k in V.COSTS},
         "sides": {s: V.priced(book.p)[book.t.side.to_numpy()[book.p["row"]] == s].groupby(book.p.day).sum().reindex(book.days).fillna(0) for s in (1, -1)},
     }  # fmt: skip
-    six = V.Book()
-    d["others"] = {
-        g: {"plan": V.plan(six, g), "features": V.features(six, g), "daily": six.daily(g)}
-        for g in ("BB", *V.SYSTEMS)
-    }
     pd.to_pickle(d, g6.OUT / "study.pkl")
     pd.set_option("display.width", 220, "display.max_columns", 40)
     for k in ("features", "family", "costs", "after", "spaces"):
