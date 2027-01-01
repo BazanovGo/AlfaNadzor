@@ -21,8 +21,8 @@ from psar_charts import BLUE, GRAY, INK, ORANGE, SOFT, ru, title  # noqa: E402
 V.GROUPS["G6"] = ["G6"]
 P.NAMES["G6"] = "G6, ленты Боллинджера"
 OLD, NEW = P.OLD, P.NEW
-STEP_ONLY, BASE, TWICE = "шаг цены, без комиссий", V.BASE, "вдвое дороже"
-_others = V.load
+STEP_ONLY, TWICE = "шаг цены, без комиссий", "два шага, без комиссий"
+BASE, ALFA = STEP_ONLY, "Альфа по PDF: шаг + 2 сбора"
 
 
 @cache
@@ -31,7 +31,7 @@ def study() -> dict[str, Any]:
     return out
 
 
-V.load = lambda g: study() if g == "G6" else _others(g)
+V.load = lambda g: study() if g == "G6" else study()["others"][g]
 
 
 def rows_() -> pd.DataFrame:
@@ -45,13 +45,23 @@ def rows_() -> pd.DataFrame:
 P.compare_rows = rows_
 
 
+def t_lots(_: str) -> Any:
+    d = study()["lots"].drop(columns="система")
+    for c in d:
+        d[c] = d[c].map(lambda v: (v if isinstance(v, str) else ru(v, 0)).replace(" ", "\u00a0"))
+    return table(d)
+
+
+P.t_lots = t_lots
+
+
 def fig_match() -> None:
     """Наш расчёт против опубликованного журнала."""
     d = study()
     p = pd.read_csv(g6.LEDGER / "portfolio_daily.csv", parse_dates=["day"]).set_index("day").net_R
     x = d["ledger"][STEP_ONLY]
     fig, (a, b) = plt.subplots(1, 2, figsize=(15, 4.6), width_ratios=[1.4, 1], layout="constrained")
-    title(fig, "Независимый расчёт против журнала исследования, без комиссий, R журнала")
+    title(fig, "Независимый расчёт против журнала исследования, R журнала")
     a.plot(p.index, p.cumsum(), color=ORANGE, lw=3.5, label=f"журнал: {ru(p.sum(), 1)} R")
     a.plot(x.index, x.cumsum(), color=BLUE, lw=1.3, label=f"наш расчёт: {ru(x.sum(), 1)} R")
     a.axhline(0, color=INK, lw=0.7)
@@ -79,11 +89,11 @@ def fig_costs() -> None:
     title(fig, "Цена исполнения: одни и те же сделки при разных издержках, 1 R = 3 ATR")
     names = {
         "до издержек": "без издержек",
-        STEP_ONLY: "1 шаг цены, как в журнале",
-        BASE: "шаг + тариф Альфы",
-        TWICE: "вдвое дороже тарифа",
+        STEP_ONLY: "1 шаг цены: наш расчёт",
+        TWICE: "2 шага цены",
+        ALFA: "для сравнения: тариф Альфы",
     }
-    colors = {"до издержек": GRAY, STEP_ONLY: ORANGE, BASE: BLUE, TWICE: INK}
+    colors = {"до издержек": GRAY, STEP_ONLY: BLUE, TWICE: ORANGE, ALFA: INK}
     for k, name in names.items():
         s = d[k].cumsum()
         a.plot(s.index, s, color=colors[k], lw=2.4 if k == BASE else 1.5, label=name)
@@ -101,7 +111,7 @@ def fig_costs() -> None:
     y = np.arange(5)[::-1]
     book = study()["by_asset"]
     for (k, name), s in zip(
-        [(STEP_ONLY, "без комиссий"), (BASE, "после тарифа")], (0.19, -0.19), strict=True
+        [(STEP_ONLY, "1 шаг цены"), (TWICE, "2 шага цены")], (0.19, -0.19), strict=True
     ):
         v = book[k].reindex(g6.TEAM)
         b.barh(y + s, v, 0.34, color=colors[k], label=name)
@@ -251,7 +261,7 @@ def hero() -> None:
     )
     title(fig, "G6 на счёте 1 млн ₽: сделки, размер и просадка")
     a, b, c = axes
-    for k, name, color in ((STEP_ONLY, "без комиссий", ORANGE), (BASE, "после тарифа Альфы", BLUE)):
+    for k, name, color in ((BASE, "1 шаг цены на сторону", BLUE), (TWICE, "2 шага цены", ORANGE)):
         s = d["daily_cost"][k].cumsum()
         a.plot(s.index, s, color=color, lw=1.9, label=name)
     P.shade(a, s.index[-1])

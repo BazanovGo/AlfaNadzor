@@ -21,6 +21,13 @@ import g6  # noqa: E402
 import vince as V  # noqa: E402
 
 V.GROUPS["G6"] = ["G6"]
+# На счёте нет комиссий: ни биржевой, ни брокерской, ни платы в месяц. Остаётся шаг цены на сторону.
+STEP, TWO, ALFA = "шаг цены, без комиссий", "два шага, без комиссий", "Альфа по PDF: шаг + 2 сбора"
+V.COSTS = {k: V.COSTS[k] for k in ("до издержек", STEP)} | {
+    TWO: (2.0, 0.0, 0.0),
+    ALFA: V.COSTS[ALFA],
+}
+V.BASE, V.MONTHLY = STEP, 0.0
 Array = np.ndarray
 OLD, NEW = "2015–2023", "2024–2026"
 
@@ -98,11 +105,11 @@ class Book:
             self.plain * steps / g6.unit_points(t) * g6.CFG["scale"]
         )  # из 3 ATR в R журнала
 
-    def legs(self, cost: str = V.BASE) -> pd.Series:
+    def legs(self, cost: str = "") -> pd.Series:
         out: pd.Series = V.priced(self.p, cost).groupby(self.p["row"]).sum()
         return out
 
-    def trades(self, group: str = "G6", cost: str = V.BASE) -> pd.DataFrame:
+    def trades(self, group: str = "G6", cost: str = "") -> pd.DataFrame:
         t = self.t.assign(r=self.legs(cost))
         g = t.groupby("trade").agg(
             system=("system", "first"), asset=("asset", "first"), side=("side", "first"), entry=("entry", "min"),
@@ -111,7 +118,7 @@ class Book:
         out: pd.DataFrame = g.sort_values("exit", ignore_index=True)
         return out
 
-    def daily(self, group: str = "G6", cost: str = V.BASE) -> pd.Series:
+    def daily(self, group: str = "G6", cost: str = "") -> pd.Series:
         x = V.priced(self.p, cost).groupby(self.p.day).sum()
         out: pd.Series = x.reindex(self.days).fillna(0)
         return out
@@ -292,6 +299,12 @@ def luck(x: Array, trials: tuple[int, ...] = (1, 100, 1000, 10_000, 100_000)) ->
     return pd.DataFrame(rows, columns=["проверено вариантов", "Шарп удачи", "DSR"])
 
 
+def flat(x: V.Account, q: float, cash: float = V.CASH) -> float:
+    """Доход в год в долях начального счёта, если размер не растёт вместе с прибылью."""
+    w = x.run(q, still=True, cash=cash)["w"]
+    return float(w.iloc[-1] / cash - 1) / ((w.index[-1] - w.index[0]).days / 365.25)
+
+
 def main() -> None:
     with ProcessPoolExecutor(4) as run:
         ks = dict(zip(g6.TEAM, run.map(g6.Market, g6.TEAM), strict=True))
@@ -318,7 +331,13 @@ def main() -> None:
     d = V.study(book, "G6")
     plain = Book(t, ks)
     plain.t["risk"] = plain.plain
-    d["lots"] = V.lots_today(plain, "G6", d["plan"]["q"])
+    d["lots"] = V.lots_today(plain, "G6", d["plan"]["q"]).drop(
+        columns="комиссии за вход и выход, ₽"
+    )
+    d["flat"] = {
+        n: flat(V.Account(book, "G6", late), d["plan"]["q"])
+        for n, late in ((OLD, False), (NEW, True))
+    }
     x = book.daily()
     old = x[x.index < V.CUT].to_numpy()
     c = d["trades"]
@@ -346,6 +365,11 @@ def main() -> None:
         "by_asset": {k: book.trades("G6", k).groupby("asset").r.sum() for k in V.COSTS},
         "sides": {s: V.priced(book.p)[book.t.side.to_numpy()[book.p["row"]] == s].groupby(book.p.day).sum().reindex(book.days).fillna(0) for s in (1, -1)},
     }  # fmt: skip
+    six = V.Book()
+    d["others"] = {
+        g: {"plan": V.plan(six, g), "features": V.features(six, g), "daily": six.daily(g)}
+        for g in ("BB", *V.SYSTEMS)
+    }
     pd.to_pickle(d, g6.OUT / "study.pkl")
     pd.set_option("display.width", 220, "display.max_columns", 40)
     for k in ("features", "family", "costs", "after", "spaces"):

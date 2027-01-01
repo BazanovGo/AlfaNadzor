@@ -42,7 +42,7 @@ COSTS = {
     "Альфа по обзору: шаг + сбор + 2 ₽": (1.0, 1.0, FLAT),
     "вдвое дороже": (2.0, 2 * (1 + FEE), 0.0),
 }
-BASE = "Альфа по PDF: шаг + 2 сбора"
+BASE = "Альфа по PDF: шаг + 2 сбора"  # пустое имя издержек в расчётах означает BASE
 MIXES = {1: "бутстреп", 2: "блоки по 20 дней", 3: "стационарный", 5: "по режимам волатильности"}
 
 
@@ -182,9 +182,9 @@ def build(job: tuple[str, str]) -> tuple[pd.DataFrame, pd.DataFrame]:
     return pd.DataFrame(table, columns=cols), x
 
 
-def priced(p: pd.DataFrame, cost: str = BASE) -> pd.Series:
+def priced(p: pd.DataFrame, cost: str = "") -> pd.Series:
     """Результат дня сделки после издержек, в R."""
-    slip, fees, rub = COSTS[cost]
+    slip, fees, rub = COSTS[cost or BASE]
     out: pd.Series = p.gross - (slip + rub / p.value) * p.legs - fees * p.fee
     return out
 
@@ -204,13 +204,13 @@ class Book:
         # Календарь инструмента: дни без сделок тоже дни.
         self.days = pd.DatetimeIndex(sorted(self.p.day.unique()))
 
-    def trades(self, group: str, cost: str = BASE) -> pd.DataFrame:
+    def trades(self, group: str, cost: str = "") -> pd.DataFrame:
         r = priced(self.p, cost).groupby(self.p["row"]).sum()
         t = self.t.assign(r=r)
         out: pd.DataFrame = t[t.system.isin(GROUPS[group])].sort_values("exit", ignore_index=True)
         return out
 
-    def daily(self, group: str, cost: str = BASE) -> pd.Series:
+    def daily(self, group: str, cost: str = "") -> pd.Series:
         """Сумма результатов за день в R при равном риске на каждую сделку."""
         use = self.p.system.isin(GROUPS[group])
         x = priced(self.p, cost)[use].groupby(self.p.day[use]).sum()
@@ -387,7 +387,7 @@ def _account(
 class Account:
     """Сделки группы за один период, готовые к счёту при любых размерах."""
 
-    def __init__(self, book: Book, group: str, oos: bool, cost: str = BASE):
+    def __init__(self, book: Book, group: str, oos: bool, cost: str = ""):
         t = book.t[book.t.system.isin(GROUPS[group]) & (book.t.oos == oos)]
         p = book.p[book.p["row"].isin(t.index)]
         d = book.days[(book.days >= p.day.min()) & (book.days <= p.day.max())]

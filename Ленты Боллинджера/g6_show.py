@@ -39,7 +39,7 @@ def shifts() -> pd.DataFrame:
 
 
 def deal(asset: str, entry: str) -> tuple[pd.DataFrame, float]:
-    """Части кампании и её результат после тарифа, в единицах 3 ATR."""
+    """Части кампании и её результат в единицах 3 ATR."""
     d = G.study()
     t, c = d["legs"], d["trades"]
     at = pd.Timestamp(entry)
@@ -193,7 +193,7 @@ def fig_deals() -> None:
 
 @cache
 def months() -> pd.DataFrame:
-    """Итоги каждого месяца каждого рынка после комиссий, по дате входа."""
+    """Итоги каждого месяца каждого рынка по дате входа."""
     c = G.study()["trades"]
     g = c.assign(month=c.entry.dt.strftime("%Y-%m")).groupby(["asset", "month"]).r
     return g.agg(n="size", win=lambda r: (r > 0).mean(), r="sum").reset_index()
@@ -239,7 +239,7 @@ def draw_month(ax: Any, asset: str, month: str) -> None:
 def fig_months() -> None:
     best = best_months()
     fig, axes = plt.subplots(len(best) // 2, 2, figsize=(15, 15.5), layout="constrained")
-    title(fig, "Десять лучших месяцев: по два самых прибыльных на каждый рынок, после комиссий")
+    title(fig, "Десять лучших месяцев: по два самых прибыльных на каждый рынок")
     for ax, m in zip(axes.flat, best.itertuples(), strict=True):
         draw_month(ax, m.asset, m.month)
     top = axes.flat[0]
@@ -301,9 +301,9 @@ def fig_proof() -> None:
     b.plot([], [], "s", color=BLUE, ms=8, label="число увеличено")
     b.axvline(base, color=INK, lw=1.3, label=f"исходное правило, Шарп {ru(base)}")
     b.axvline(0, color=INK, lw=0.8, ls=":")
-    b.set_xlim(-0.05, 1.5)
+    b.set_xlim(-0.05, base * 1.15)
     b.set_yticks(range(len(names)), names)
-    b.set_xlabel("Шарп после комиссий, 2015–2026")
+    b.set_xlabel("Шарп, 2015–2026")
     b.legend(frameon=False, loc="lower left")
 
 
@@ -313,7 +313,7 @@ def fig_result() -> None:
     fig, (a, b) = plt.subplots(
         2, 1, figsize=(15, 6.4), height_ratios=[2.4, 1], sharex=True, layout="constrained"
     )
-    title(fig, "Результат после комиссий: накопленная прибыль и просадка, R")
+    title(fig, "Накопленная прибыль и просадка, R")
     y = d["daily"].groupby(d["daily"].index.year).sum()
     a.plot(x.index, x, color=BLUE, lw=1.8)
     G.P.shade(a, x.index[-1])
@@ -407,7 +407,7 @@ def fig_limits() -> None:
             years = range(first, last + 1, 2 if last - first > 5 else 1)
             ax.set_xticks([pd.Timestamp(y, 1, 1) for y in years], [str(y) for y in years])
         high = max(f[g, 1e6, limit][k].max() for g in ("семь", "G6") for k in ("was", "now"))
-        fit = [v for v in (0.7, 1, 1.5, 2, 3, 5, 7, 10, 15, 20) if v <= high * 1.1]
+        fit = [v for v in (0.7, 1, 1.5, 2, 3, 5, 10, 20, 30, 50, 100) if v <= high * 1.1]
         row[0].set_yticks(fit, [f"{v:g}".replace(".", ",") for v in fit])
         row[0].legend(frameon=False, loc="upper left")
 
@@ -417,41 +417,20 @@ def t_limits(cash: float = 1e6) -> Any:
     for limit in (0.15, 0.5):
         for g in GROUP:
             p = folio()["plans"][g, cash, limit]
-            x = p["row"]
-            rows.append(
-                (
-                    f"{int(limit * 100)}%",
-                    GROUP[g],
-                    *(
-                        v * 100
-                        for v in (
-                            p["q"],
-                            x["CAGR: было"],
-                            x["просадка: было"],
-                            x["CAGR: стало"],
-                            x["просадка: стало"],
-                            x["P"],
-                            x["без контракта: стало"],
-                        )
-                    ),
-                )
-            )
-    cols = [
-        "предел просадки",
-        "что торгуем",
-        "риск на 1 R, %",
-        f"доход в год, % ({OLD})",
-        "просадка, %",
-        f"доход в год, % ({NEW})",
-        "просадка, % ",
-        "шанс пробить предел за 3 года, %",
-        f"пропущено: мал счёт, % ({NEW})",
-    ]
-    return table(pd.DataFrame(rows, columns=cols), 0, c2=3, c7=1)
+            x, e = p["row"], p["flat"]
+            v = [p["q"]]
+            for n in ("было", "стало"):
+                v += [x[f"CAGR: {n}"], x[f"просадка: {n}"], e[n]]
+            rows.append((f"{int(limit * 100)}%", GROUP[g], *(z * 100 for z in [*v, x["P"]])))
+    cols = ["предел просадки", "что торгуем", "риск на 1 R, %"]
+    for n in (OLD, NEW):
+        cols += [f"доход в год, % ({n})", f"просадка, % ({n})", f"без реинвести-рования, % ({n})"]
+    cols += ["шанс пробить предел за 3 года, %"]
+    return table(pd.DataFrame(rows, columns=cols), 0, c2=3, c9=1)
 
 
 def t_stats() -> Any:
-    """Характеристики системы после комиссий за три отрезка."""
+    """Характеристики системы за три отрезка."""
     d = G.study()
     c, x = d["trades"], d["daily"]
     out = {}

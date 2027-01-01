@@ -117,7 +117,7 @@ def choose(book: Any, group: str, limit: float, cash: float) -> dict[str, Any]:
         flat = old.run(q, still=True, cash=cash)["r"]
         deep, grow = [], []
         for method in V.MIXES:
-            d, w = V.paths(flat, 3, method, 5000)
+            d, w = V.paths(flat, 3, method, 10_000)
             deep.append(float((d > limit).mean()))
             grow.append(float(np.median(w[:, -1])))
         i, o = old.run(q, cash=cash), new.run(q, cash=cash)
@@ -138,6 +138,7 @@ def choose(book: Any, group: str, limit: float, cash: float) -> dict[str, Any]:
     return {
         "grid": x,
         "q": q,
+        "flat": {n: W.flat(a, q, cash) for n, a in (("было", old), ("стало", new))},
         "row": x.set_index("риск").loc[q],
         "was": old.run(q, cash=cash)["w"] / cash,
         "now": new.run(q, cash=cash)["w"] / cash,
