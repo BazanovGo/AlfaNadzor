@@ -191,45 +191,62 @@ def fig_deals() -> None:
         ax.set_title(f"{name} · {ax.get_title(loc='left')}", fontsize=11)
 
 
-def fig_month(asset: str = "Si", month: str = "2026-11") -> None:
-    """Все сделки одного рынка за последний полный месяц."""
+@cache
+def months() -> pd.DataFrame:
+    """Итоги каждого месяца каждого рынка после комиссий, по дате входа."""
+    c = G.study()["trades"]
+    g = c.assign(month=c.entry.dt.strftime("%Y-%m")).groupby(["asset", "month"]).r
+    return g.agg(n="size", win=lambda r: (r > 0).mean(), r="sum").reset_index()
+
+
+def best_months(each: int = 2, least: int = 8) -> pd.DataFrame:
+    """По два самых прибыльных месяца на рынок, где было не меньше восьми сделок."""
+    m = months()
+    m = m[m.n >= least].sort_values("r", ascending=False).groupby("asset").head(each)
+    return m.assign(o=m.asset.map(g6.TEAM.index)).sort_values(["o", "month"])
+
+
+def draw_month(ax: Any, asset: str, month: str) -> None:
+    """Цена, канал и все сделки, открытые за месяц."""
     k, t = market(asset), G.study()["legs"]
     i = np.flatnonzero(k.begin.strftime("%Y-%m") == month)
-    a, b = i[0], i[-1]
-    i = np.arange(a, b + 1)
-    j0 = k.J[b]
-    fig, ax = plt.subplots(figsize=(15, 4.6), layout="constrained")
-    ax.fill_between(
-        i,
-        k.low[i] / k.K[i] - k.J[i] + j0,
-        k.up[i] / k.K[i] - k.J[i] + j0,
-        color=GRAY,
-        alpha=0.18,
-        lw=0,
-    )
-    ax.plot(i, k.mid[i] / k.K[i] - k.J[i] + j0, color=GRAY, lw=1, ls="--")
-    ax.plot(i, k.c[i] + j0, color=SOFT, lw=1)
-    use = t[(t.asset == asset) & (t.bar >= a) & (t.bar <= b) & (t.leg == 0)]
+    use = t[(t.asset == asset) & (t.leg == 0) & (t.bar >= i[0]) & (t.bar <= i[-1])]
+    i = np.arange(i[0], max(i[-1], use.end_bar.max()) + 1)
+    j0 = k.J[i[-1]]
+    up, mid, low = (v[i] / k.K[i] - k.J[i] + j0 for v in (k.up, k.mid, k.low))
+    ax.fill_between(i, low, up, color=GRAY, alpha=0.18, lw=0)
+    ax.plot(i, mid, color=GRAY, lw=0.9, ls="--")
+    ax.plot(i, k.c[i] + j0, color=SOFT, lw=0.9)
     for z in use.itertuples():
         color = BLUE if z.d > 0 else ORANGE
-        s = np.arange(z.bar, min(z.end_bar, b) + 1)
-        y = np.r_[z.entry, k.c[s[:-1]], z.exit] + j0
+        s = np.arange(z.bar, z.end_bar + 1)
         x = np.r_[s - 0.5, s[-1] + 0.5]
-        ax.plot(x, y, color=color, lw=2.6)
-        ax.plot(x[0], y[0], "^" if z.d > 0 else "v", color=color, ms=8, mec="white", zorder=5)
-    c = G.study()["trades"]
-    c = c[(c.asset == asset) & (c.entry.dt.strftime("%Y-%m") == month)]
-    title(
-        fig,
-        f"Месяц работы: {asset}, {month[5:]}.{month[:4]}. Сделок {len(c)}, в плюсе {int((c.r > 0).sum())}, итог после комиссий {ru(c.r.sum(), 1)} R",
-    )
-    ax.plot([], [], "^-", color=BLUE, lw=2.6, label="в Long")
-    ax.plot([], [], "v-", color=ORANGE, lw=2.6, label="в Short")
-    ax.plot([], [], color=SOFT, lw=1, label="цена, система ждёт")
-    ax.legend(frameon=False, ncol=3, loc="best")
-    new = i[np.r_[True, k.day[i[1:]] != k.day[i[:-1]]]][::3]
+        ax.plot(x, np.r_[z.entry, k.c[s[:-1]], z.exit] + j0, color=color, lw=2.4)
+        ax.plot(
+            x[0], z.entry + j0, "^" if z.d > 0 else "v", color=color, ms=7, mec="white", zorder=5
+        )
+    new = i[np.r_[True, k.day[i[1:]] != k.day[i[:-1]]]]
+    new = new[:: max(1, len(new) // 6)]
     ax.set_xticks(new, [f"{x:%d.%m}" for x in k.day[new]])
     ax.grid(axis="x", visible=False)
+    m = months().set_index(["asset", "month"]).loc[(asset, month)]
+    ax.set_title(
+        f"{asset} · {month[5:]}.{month[:4]} · {'+' if m.r > 0 else ''}{ru(m.r, 1)} R · сделок {int(m.n)}, в плюсе {ru(m.win * 100, 0)}%",
+        fontsize=10.5,
+    )
+
+
+def fig_months() -> None:
+    best = best_months()
+    fig, axes = plt.subplots(len(best) // 2, 2, figsize=(15, 15.5), layout="constrained")
+    title(fig, "Десять лучших месяцев: по два самых прибыльных на каждый рынок, после комиссий")
+    for ax, m in zip(axes.flat, best.itertuples(), strict=True):
+        draw_month(ax, m.asset, m.month)
+    top = axes.flat[0]
+    top.plot([], [], "^-", color=BLUE, lw=2.4, label="в Long")
+    top.plot([], [], "v-", color=ORANGE, lw=2.4, label="в Short")
+    top.plot([], [], color=SOFT, lw=1, label="цена, система ждёт")
+    top.legend(frameon=False, loc="best")
 
 
 # --- Доказательства
